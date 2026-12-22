@@ -1,0 +1,20 @@
+[
+  {
+    "name": "otelcol-contrib",
+    "version": "0.167.0",
+    "url": "https://github.com/open-telemetry/opentelemetry-collector-releases/releases/download/v0.167.0/otelcol-contrib_0.167.0_windows_amd64.tar.gz",
+    "sha256": "ef35fd842f49c3627c3b252a4ff59842114753160fd97fdac877b3dc218dd51a"
+  },
+  {
+    "name": "tempo",
+    "version": "3.1.2",
+    "url": "https://github.com/grafana/tempo/releases/download/v3.1.2/tempo_3.1.2_windows_amd64.tar.gz",
+    "sha256": "97002d9482c2ba71a69ac66c90726a19045fd6e9caa15241dfb3a59970448575"
+  },
+  {
+    "name": "grafana",
+    "version": "13.4.1",
+    "url": "https://dl.grafana.com/grafana/release/13.4.1/grafana_13.4.1_50820429376_windows_amd64.tar.gz",
+    "sha256": "01e7d5df278d1da4d50d26c22dc32d384723cdde177685500e3e2d8fe56a5dbc"
+  }
+]

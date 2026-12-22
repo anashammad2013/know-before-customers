@@ -1,0 +1,32 @@
+{
+  "name": "know-before-customers",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "tools": "node scripts/fetch-tools.ts",
+    "setup": "node scripts/setup-env.ts",
+    "dev": "node scripts/run.ts obs app",
+    "dev:obs": "node scripts/run.ts obs",
+    "dev:app": "node scripts/run.ts app",
+    "fault": "node --env-file=.env scripts/fault.ts",
+    "typecheck": "tsc -p .",
+    "test": "vitest run",
+    "build": "vite build apps/web --config apps/web/vite.config.ts"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.4.0",
+    "typescript": "6.0.3",
+    "vite": "8.4.5",
+    "vitest": "5.1.2"
+  }
+}

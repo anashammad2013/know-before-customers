@@ -1,0 +1,52 @@
+# All telemetry passes through here, so sampling and redaction live in one place.
+extensions:
+  health_check:
+    endpoint: 127.0.0.1:13133
+
+receivers:
+  otlp/services:
+    protocols:
+      http:
+        endpoint: 127.0.0.1:4318
+  # Anyone can post to this one through the website, so it is separate and limited.
+  otlp/browser:
+    protocols:
+      http:
+        endpoint: 127.0.0.1:4319
+        max_request_body_size: 262144
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 256
+    spike_limit_mib: 64
+  # Overwrites whatever name the browser claims, so it cannot pose as api or payments.
+  resource/browser:
+    attributes:
+      - key: service.name
+        value: web
+        action: upsert
+
+exporters:
+  otlp_grpc/tempo:
+    endpoint: 127.0.0.1:14317
+    tls:
+      insecure: true
+    # Batching belongs to the exporter: the separate batch processor is deprecated.
+    sending_queue:
+      batch: {}
+
+service:
+  extensions: [health_check]
+  telemetry:
+    metrics:
+      level: none
+  pipelines:
+    traces/services:
+      receivers: [otlp/services]
+      processors: [memory_limiter]
+      exporters: [otlp_grpc/tempo]
+    traces/browser:
+      receivers: [otlp/browser]
+      processors: [memory_limiter, resource/browser]
+      exporters: [otlp_grpc/tempo]

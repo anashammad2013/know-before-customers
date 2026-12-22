@@ -1,0 +1,124 @@
+// Starts the observability tools, the shop, or both. Usage: node scripts/run.ts [obs] [app]
+import { spawn, type ChildProcess } from 'node:child_process';
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { parseEnv } from 'node:util';
+
+type Service = { name: string; command: string; args: string[]; env?: Record<string, string>; readyUrl: string };
+
+const root = path.resolve(import.meta.dirname, '..');
+const envFile = path.join(root, '.env');
+if (!existsSync(envFile)) throw new Error('.env is missing, run `npm run setup`');
+// Only the shop gets these. Tempo and Grafana have no use for its secrets, and given the OTLP endpoint
+// Tempo would trace itself, including the traces about receiving traces.
+const appEnv = parseEnv(readFileSync(envFile, 'utf8')) as Record<string, string>;
+const logsDir = path.join(root, '.data', 'logs');
+const versions = new Map<string, string>(
+  JSON.parse(readFileSync(path.join(root, 'scripts', 'tools.json'), 'utf8')).map((tool: { name: string; version: string }) => [
+    tool.name,
+    tool.version,
+  ]),
+);
+const tool = (name: string, ...rest: string[]) => path.join(root, '.tools', `${name}-${versions.get(name)}`, ...rest);
+const grafanaHome = tool('grafana', `grafana-${versions.get('grafana')}`);
+const instrumented = (name: string) => ({
+  name,
+  command: process.execPath,
+  args: ['--import', '@shop/telemetry/register', `apps/${name}/src/server.ts`],
+  env: { ...appEnv, OTEL_SERVICE_NAME: name },
+});
+
+const groups: Record<string, Service[]> = {
+  obs: [
+    {
+      name: 'tempo',
+      command: tool('tempo', 'tempo.exe'),
+      args: ['-config.file=observability/tempo/tempo.yaml'],
+      readyUrl: 'http://127.0.0.1:3200/ready',
+    },
+    {
+      name: 'collector',
+      command: tool('otelcol-contrib', 'otelcol-contrib.exe'),
+      args: ['--config', 'observability/collector/config.yaml'],
+      readyUrl: 'http://127.0.0.1:13133',
+    },
+    {
+      name: 'grafana',
+      command: path.join(grafanaHome, 'bin', 'grafana.exe'),
+      args: ['server', '--homepath', grafanaHome, '--config', path.join(root, 'observability', 'grafana', 'grafana.ini')],
+      env: {
+        GF_PATHS_DATA: path.join(root, '.data', 'grafana'),
+        GF_PATHS_PROVISIONING: path.join(root, 'observability', 'grafana', 'provisioning'),
+      },
+      readyUrl: 'http://127.0.0.1:3300/api/health',
+    },
+  ],
+  app: [
+    { ...instrumented('payments'), readyUrl: `http://127.0.0.1:${appEnv.PAYMENTS_PORT}` },
+    { ...instrumented('api'), readyUrl: `http://127.0.0.1:${appEnv.API_PORT}` },
+    {
+      name: 'web',
+      command: process.execPath,
+      args: ['node_modules/vite/bin/vite.js', 'apps/web', '--config', 'apps/web/vite.config.ts'],
+      env: { API_PORT: appEnv.API_PORT ?? '4000' },
+      readyUrl: 'http://127.0.0.1:5173',
+    },
+  ],
+};
+
+const children: ChildProcess[] = [];
+
+function start(service: Service): ChildProcess {
+  if (path.isAbsolute(service.command) && !existsSync(service.command)) {
+    throw new Error(`${service.name} is not installed, run \`npm run tools\``);
+  }
+  const log = openSync(path.join(logsDir, `${service.name}.log`), 'w');
+  const child = spawn(service.command, service.args, {
+    cwd: root,
+    env: { ...process.env, ...service.env },
+    stdio: ['ignore', log, log],
+  });
+  closeSync(log);
+  child.once('exit', (code) => console.log(`${service.name} stopped (exit code ${code})`));
+  children.push(child);
+  return child;
+}
+
+// Any HTTP answer means the port is open. Tools with a readiness endpoint return 503 until they are ready.
+async function waitUntilReady(service: Service, child: ChildProcess): Promise<void> {
+  for (let attempt = 0; attempt < 240; attempt++) {
+    if (child.exitCode !== null) break;
+    const status = await fetch(service.readyUrl).then((response) => response.status, () => 503);
+    if (status !== 503) {
+      console.log(`${service.name} ready (pid ${child.pid})`);
+      return;
+    }
+    await sleep(500);
+  }
+  throw new Error(`${service.name} did not become ready, see .data/logs/${service.name}.log`);
+}
+
+const stopAll = () => {
+  for (const child of children) child.kill();
+};
+process.once('SIGINT', stopAll);
+process.once('SIGTERM', stopAll);
+process.once('exit', stopAll);
+
+const selected = process.argv.slice(2);
+const services = selected.flatMap((name) => groups[name] ?? []);
+if (services.length === 0) throw new Error('Choose at least one group: obs, app');
+
+mkdirSync(logsDir, { recursive: true });
+for (const name of ['tempo', 'grafana']) mkdirSync(path.join(root, '.data', name), { recursive: true });
+try {
+  await Promise.all(services.map((service) => waitUntilReady(service, start(service))));
+  if (selected.includes('app')) console.log('\nShop:    http://127.0.0.1:5173');
+  if (selected.includes('obs')) console.log('Grafana: http://127.0.0.1:3300/explore');
+  console.log('Press Ctrl+C to stop.');
+} catch (error) {
+  console.error(error instanceof Error ? error.message : error);
+  stopAll();
+  process.exitCode = 1;
+}

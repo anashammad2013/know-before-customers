@@ -1,0 +1,25 @@
+# Monolithic mode: one process, local disk, no Kafka.
+server:
+  http_listen_address: 127.0.0.1
+  http_listen_port: 3200
+  grpc_listen_address: 127.0.0.1
+  grpc_listen_port: 13200
+  log_level: warn
+
+distributor:
+  receivers:
+    otlp:
+      protocols:
+        grpc:
+          endpoint: 127.0.0.1:14317
+
+storage:
+  trace:
+    backend: local
+    wal:
+      path: .data/tempo/wal
+    local:
+      path: .data/tempo/blocks
+
+usage_report:
+  reporting_enabled: false
