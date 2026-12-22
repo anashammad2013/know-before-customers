@@ -15,7 +15,7 @@ datasources:
         spanStartTimeShift: -5m
         spanEndTimeShift: 5m
         customQuery: true
-        query: '{service_name=~"api|payments"} | trace_id = "$${__trace.traceId}"'
+        query: '{service_name=~"api|payments|probe"} | trace_id = "$${__trace.traceId}"'
 
   - name: Loki
     uid: loki

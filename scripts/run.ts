@@ -4,13 +4,15 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync } from 'node:f
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseEnv } from 'node:util';
+import { PROMETHEUS_ARGS } from './prometheus-args.ts';
 
 type Service = {
   name: string;
   command: string;
   args: string[];
   env?: Record<string, string>;
-  readyUrl: string;
+  /** Without one, the service starts after all the others are ready. */
+  readyUrl?: string;
   /** The Collector ships this log, so lines written while it was down must survive a restart. */
   keepLog?: boolean;
 };
@@ -30,10 +32,10 @@ const versions = new Map<string, string>(
 );
 const tool = (name: string, ...rest: string[]) => path.join(root, '.tools', `${name}-${versions.get(name)}`, ...rest);
 const grafanaHome = tool('grafana', `grafana-${versions.get('grafana')}`);
-const instrumented = (name: string) => ({
+const instrumented = (name: string, entry = 'server.ts') => ({
   name,
   command: process.execPath,
-  args: ['--import', '@shop/telemetry/register', `apps/${name}/src/server.ts`],
+  args: ['--import', '@shop/telemetry/register', `apps/${name}/src/${entry}`],
   env: { ...appEnv, OTEL_SERVICE_NAME: name },
   keepLog: true,
 });
@@ -60,10 +62,7 @@ const groups: Record<string, Service[]> = {
         '--storage.tsdb.path=.data/prometheus',
         '--storage.tsdb.retention.time=35d', // The SLO window is 30 days.
         '--web.listen-address=127.0.0.1:9090',
-        '--web.enable-otlp-receiver',
-        // Starts every new series at 0. Otherwise increase() skips the first batch, which may be the first failures.
-        '--enable-feature=created-timestamp-zero-ingestion',
-        '--log.level=warn',
+        ...PROMETHEUS_ARGS,
       ],
       readyUrl: 'http://127.0.0.1:9090/-/ready',
     },
@@ -95,6 +94,7 @@ const groups: Record<string, Service[]> = {
       env: { API_PORT: appEnv.API_PORT ?? '4000' },
       readyUrl: 'http://127.0.0.1:5173',
     },
+    instrumented('probe', 'probe.ts'),
   ],
 };
 
@@ -117,10 +117,10 @@ function start(service: Service): ChildProcess {
 }
 
 // Any HTTP answer means the port is open. Tools with a readiness endpoint return 503 until they are ready.
-async function waitUntilReady(service: Service, child: ChildProcess): Promise<void> {
+async function waitUntilReady(service: Service, readyUrl: string, child: ChildProcess): Promise<void> {
   for (let attempt = 0; attempt < 240; attempt++) {
     if (child.exitCode !== null) break;
-    const status = await fetch(service.readyUrl).then((response) => response.status, () => 503);
+    const status = await fetch(readyUrl).then((response) => response.status, () => 503);
     if (status !== 503) {
       console.log(`${service.name} ready (pid ${child.pid})`);
       return;
@@ -144,7 +144,8 @@ if (services.length === 0) throw new Error('Choose at least one group: obs, app'
 mkdirSync(logsDir, { recursive: true });
 for (const name of ['tempo', 'loki', 'grafana']) mkdirSync(path.join(root, '.data', name), { recursive: true });
 try {
-  await Promise.all(services.map((service) => waitUntilReady(service, start(service))));
+  await Promise.all(services.map((service) => service.readyUrl && waitUntilReady(service, service.readyUrl, start(service))));
+  for (const service of services) if (!service.readyUrl) start(service);
   if (selected.includes('app')) console.log('\nShop:    http://127.0.0.1:5173');
   if (selected.includes('obs')) console.log('Grafana: http://127.0.0.1:3300/d/shop');
   console.log('Press Ctrl+C to stop.');

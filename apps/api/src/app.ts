@@ -108,12 +108,12 @@ function sendError(reply: FastifyReply, error: ApiError) {
   return reply.code(error.status).send({ error_code: error.code, message: error.message, trace_id: traceId });
 }
 
-export type ApiOptions = { db: ShopDb; payments: PaymentsConfig; logger: Logger };
+export type ApiOptions = { db: ShopDb; payments: PaymentsConfig; logger: Logger; probeKey: string };
 
-export function buildApiApp({ db, payments, logger }: ApiOptions): FastifyInstance {
+export function buildApiApp({ db, payments, logger, probeKey }: ApiOptions): FastifyInstance {
   // Fastify's defaults silently drop unknown fields and convert types. The contract is strict instead.
   const app = Fastify({ ajv: { customOptions: { removeAdditional: false, coerceTypes: false } } });
-  trackJourneys(app, logger);
+  trackJourneys(app, logger, probeKey);
 
   app.setNotFoundHandler((_request, reply) => sendError(reply, ERRORS.not_found));
   app.setErrorHandler<FastifyError>((error, _request, reply) => {
@@ -129,7 +129,7 @@ export function buildApiApp({ db, payments, logger }: ApiOptions): FastifyInstan
 
   const checkoutRoute = { schema: checkoutSchema, config: { journey: 'checkout' as const } };
   app.post<{ Body: CheckoutBody }>('/api/checkout', checkoutRoute, async (request, reply) => {
-    const order = db.createOrder(request.body.items);
+    const order = db.createOrder(request.body.items, request.synthetic);
     if (!order) return sendError(reply, ERRORS.unknown_product);
     request.result.orderId = order.orderId;
     trace.getActiveSpan()?.setAttribute('app.order.id', order.orderId);

@@ -1,0 +1,113 @@
+# Run by tests/slo.test.ts, or directly: promtool test rules observability/prometheus/slo.rules.test.yaml
+# "0+90x720" with a 1h interval is a counter that grows by 90 every hour for 30 days.
+rule_files: [slo.rules.yaml]
+evaluation_interval: 1h
+fuzzy_compare: true
+
+tests:
+  - name: counts slow answers and failures as bad, and leaves out wrong requests and the probe
+    interval: 1h
+    input_series:
+      # 981 successes an hour, 980 of them within 1 second.
+      - series: journey_duration_seconds_bucket{journey="checkout", outcome="success", synthetic="false", le="0.5"}
+        values: 0+900x720
+      - series: journey_duration_seconds_bucket{journey="checkout", outcome="success", synthetic="false", le="1"}
+        values: 0+980x720
+      - series: journey_duration_seconds_bucket{journey="checkout", outcome="success", synthetic="false", le="+Inf"}
+        values: 0+981x720
+      - series: journey_duration_seconds_count{journey="checkout", outcome="success", synthetic="false"}
+        values: 0+981x720
+      # 18 declined cards an hour, all answered in time.
+      - series: journey_duration_seconds_bucket{journey="checkout", outcome="declined", synthetic="false", le="1"}
+        values: 0+18x720
+      - series: journey_duration_seconds_count{journey="checkout", outcome="declined", synthetic="false"}
+        values: 0+18x720
+      # 1 failure an hour. It is bad even though it was fast.
+      - series: journey_duration_seconds_bucket{journey="checkout", outcome="failed", synthetic="false", le="1"}
+        values: 0+1x720
+      - series: journey_duration_seconds_count{journey="checkout", outcome="failed", synthetic="false"}
+        values: 0+1x720
+      # Neither of these may change the result.
+      - series: journey_duration_seconds_bucket{journey="checkout", outcome="rejected", synthetic="false", le="1"}
+        values: 0+500x720
+      - series: journey_duration_seconds_count{journey="checkout", outcome="rejected", synthetic="false"}
+        values: 0+500x720
+      - series: journey_duration_seconds_count{journey="checkout", outcome="failed", synthetic="true"}
+        values: 0+60x720
+    promql_expr_test:
+      # An hour has 981 + 18 + 1 = 1000 valid requests, and 30 days have 720 hours.
+      - expr: journey:valid_requests:increase30d
+        eval_time: 30d
+        exp_samples: [{ labels: 'journey:valid_requests:increase30d{journey="checkout"}', value: 720000 }]
+      # 980 + 18 = 998 of 1000 are good.
+      - expr: journey:sli:ratio_increase30d
+        eval_time: 30d
+        exp_samples: [{ labels: 'journey:sli:ratio_increase30d{journey="checkout"}', value: 0.998 }]
+      # 99.5% allows 5 bad requests in 1000. We used 2, so 3 of 5 are left.
+      - expr: round(journey:error_budget_remaining:ratio30d, 0.000001)
+        eval_time: 30d
+        exp_samples: [{ labels: '{journey="checkout"}', value: 0.6 }]
+
+  - name: holds each journey to its own time limit
+    interval: 1h
+    input_series:
+      # 10 answers an hour that took between half a second and a second: good for checkout, bad for browsing.
+      - series: journey_duration_seconds_bucket{journey="checkout", outcome="success", synthetic="false", le="0.5"}
+        values: 0+0x720
+      - series: journey_duration_seconds_bucket{journey="checkout", outcome="success", synthetic="false", le="1"}
+        values: 0+10x720
+      - series: journey_duration_seconds_count{journey="checkout", outcome="success", synthetic="false"}
+        values: 0+10x720
+      - series: journey_duration_seconds_bucket{journey="browse_catalog", outcome="success", synthetic="false", le="0.5"}
+        values: 0+0x720
+      - series: journey_duration_seconds_bucket{journey="browse_catalog", outcome="success", synthetic="false", le="1"}
+        values: 0+10x720
+      - series: journey_duration_seconds_count{journey="browse_catalog", outcome="success", synthetic="false"}
+        values: 0+10x720
+    promql_expr_test:
+      - expr: journey:sli:ratio_increase30d
+        eval_time: 30d
+        exp_samples:
+          - { labels: 'journey:sli:ratio_increase30d{journey="checkout"}', value: 1 }
+          - { labels: 'journey:sli:ratio_increase30d{journey="browse_catalog"}', value: 0 }
+
+  - name: reads 0 when everything has failed since the first request
+    interval: 1m
+    input_series:
+      - series: journey_duration_seconds_count{journey="checkout", outcome="failed", synthetic="false"}
+        values: 0+6x60
+    promql_expr_test:
+      - expr: journey:sli:ratio_rate5m
+        eval_time: 1h
+        exp_samples: [{ labels: 'journey:sli:ratio_rate5m{journey="checkout"}', value: 0 }]
+      # All 1000 of 1000 are bad where 5 are allowed: the budget is spent 200 times over.
+      - expr: round(journey:error_budget_remaining:ratio30d, 0.000001)
+        eval_time: 1h
+        exp_samples: [{ labels: '{journey="checkout"}', value: -199 }]
+
+  - name: gives no verdict without traffic
+    interval: 1m
+    input_series:
+      - series: journey_duration_seconds_bucket{journey="checkout", outcome="success", synthetic="false", le="1"}
+        values: 40x60
+      - series: journey_duration_seconds_count{journey="checkout", outcome="success", synthetic="false"}
+        values: 40x60
+    promql_expr_test:
+      - expr: journey:sli:ratio_rate5m
+        eval_time: 1h
+        exp_samples: []
+
+  - name: survives a restart of api, which sets its counters back to 0
+    interval: 1h
+    input_series:
+      # 99 good and 1 failed an hour, with a restart after 15 days.
+      - series: journey_duration_seconds_bucket{journey="checkout", outcome="success", synthetic="false", le="1"}
+        values: 0+99x360 0+99x359
+      - series: journey_duration_seconds_count{journey="checkout", outcome="success", synthetic="false"}
+        values: 0+99x360 0+99x359
+      - series: journey_duration_seconds_count{journey="checkout", outcome="failed", synthetic="false"}
+        values: 0+1x360 0+1x359
+    promql_expr_test:
+      - expr: round(journey:sli:ratio_increase30d, 0.000001)
+        eval_time: 30d
+        exp_samples: [{ labels: '{journey="checkout"}', value: 0.99 }]

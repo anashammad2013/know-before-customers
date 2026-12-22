@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { buildApiApp } from '../apps/api/src/app.ts';
 import { openShopDb, type ShopDb } from '../apps/api/src/db.ts';
 import { buildPaymentsApp, type FaultMode } from '../apps/payments/src/app.ts';
-import { silentLogger as logger } from './helpers.ts';
+import { PROBE_KEY, silentLogger as logger } from './helpers.ts';
 
 const API_KEY = 'test-key';
 const cart = [{ product_id: 'p1', quantity: 2 }];
@@ -16,7 +16,7 @@ beforeEach(async () => {
   db = openShopDb(':memory:');
   payments = buildPaymentsApp({ apiKey: API_KEY, faultInjectionEnabled: true, slowDelayMs: 600, logger });
   const url = await payments.listen({ host: '127.0.0.1', port: 0 });
-  api = buildApiApp({ db, payments: { url, apiKey: API_KEY, timeoutMs: 200 }, logger });
+  api = buildApiApp({ db, payments: { url, apiKey: API_KEY, timeoutMs: 200 }, logger, probeKey: PROBE_KEY });
 });
 
 afterEach(async () => {
@@ -36,7 +36,7 @@ describe('POST /api/checkout', () => {
     expect(response.statusCode).toBe(201);
     const body = response.json();
     expect(body).toEqual({ order_id: expect.stringMatching(/^ord_/), status: 'paid', total_cents: 17800 });
-    expect(db.getOrder(body.order_id)).toEqual({ status: 'paid', total_cents: 17800 });
+    expect(db.getOrder(body.order_id)).toEqual({ status: 'paid', total_cents: 17800, synthetic: 0 });
   });
 
   it('returns 402 when the card is declined', async () => {
@@ -97,7 +97,7 @@ describe('order status after a charge', () => {
     });
     const url = await spy.listen({ host: '127.0.0.1', port: 0 });
     await spy.inject({ method: 'PUT', url: '/__faults', headers: { 'x-api-key': API_KEY }, payload: { mode: fault } });
-    const app = buildApiApp({ db, payments: { url, apiKey: API_KEY, timeoutMs: 200 }, logger });
+    const app = buildApiApp({ db, payments: { url, apiKey: API_KEY, timeoutMs: 200 }, logger, probeKey: PROBE_KEY });
 
     await app.inject({ method: 'POST', url: '/api/checkout', payload: { items: cart, payment_token } });
 

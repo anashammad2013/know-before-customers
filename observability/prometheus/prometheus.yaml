@@ -1,4 +1,6 @@
 # Metrics are pushed by the Collector over OTLP, so there is nothing to scrape.
+rule_files: [slo.rules.yaml]
+
 storage:
   tsdb:
     # The Collector sends batches in parallel, so points can arrive slightly out of order.

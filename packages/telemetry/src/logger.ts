@@ -7,6 +7,7 @@ export type LogFields = {
   order_id?: string;
   journey?: string;
   outcome?: string;
+  synthetic?: boolean;
   route?: string;
   http_status?: number;
   duration_ms?: number;
@@ -21,6 +22,7 @@ const ALLOWED: Record<keyof LogFields, true> = {
   order_id: true,
   journey: true,
   outcome: true,
+  synthetic: true,
   route: true,
   http_status: true,
   duration_ms: true,

@@ -19,7 +19,7 @@ receivers:
         endpoint: 127.0.0.1:4319
         max_request_body_size: 262144
   file_log/services:
-    include: [.data/logs/api.log, .data/logs/payments.log]
+    include: [.data/logs/api.log, .data/logs/payments.log, .data/logs/probe.log]
     start_at: beginning
     storage: file_storage/offsets
     include_file_name: false
@@ -51,6 +51,7 @@ receivers:
           - attributes.order_id
           - attributes.journey
           - attributes.outcome
+          - attributes.synthetic
           - attributes.route
           - attributes.http_status
           - attributes.duration_ms
@@ -94,6 +95,7 @@ processors:
       - app.order.id
       - app.journey
       - app.outcome
+      - app.synthetic
     blocked_values: &sensitive_values
       - '[\w.+-]+(@|%40)[\w-]+\.[\w.-]+'
       - '(?i)bearer\s+\S+'

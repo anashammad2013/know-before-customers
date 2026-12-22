@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { context, metrics, trace } from '@opentelemetry/api';
 import type { Logger } from '@shop/telemetry/logger';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
@@ -17,6 +18,8 @@ declare module 'fastify' {
     journey?: Journey;
   }
   interface FastifyRequest {
+    /** Sent by our own probe. Kept apart so it neither hides nor dilutes what real users see. */
+    synthetic: boolean;
     result: { outcome: Outcome; errorCode?: string; orderId?: string; gaveUp?: boolean };
   }
 }
@@ -26,10 +29,12 @@ declare module 'fastify' {
 const GOOD_WITHIN_MS: Record<Journey, number> = { checkout: 1000, browse_catalog: 500 };
 const BUCKETS_SECONDS = [0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10];
 
+const digest = (value: string) => createHash('sha256').update(value).digest();
 const outcomeOf = ({ result }: FastifyRequest): Outcome => (result.gaveUp ? 'failed' : result.outcome);
 
 /** Records one metric point and one log line for every request to a route with `config.journey`. */
-export function trackJourneys(app: FastifyInstance, logger: Logger): void {
+export function trackJourneys(app: FastifyInstance, logger: Logger, probeKey: string): void {
+  const expectedKey = digest(probeKey);
   const duration = metrics.getMeter('@shop/api').createHistogram('journey.duration', {
     description: 'Time until the user got an answer, or gave up waiting for one',
     unit: 's',
@@ -38,6 +43,9 @@ export function trackJourneys(app: FastifyInstance, logger: Logger): void {
 
   app.addHook('onRequest', async (request, reply) => {
     request.result = { outcome: 'success' };
+    // Anyone can send the header, so only the right key counts. With a wrong one the request is an ordinary user's.
+    const key = request.headers['x-probe-key'];
+    request.synthetic = typeof key === 'string' && timingSafeEqual(digest(key), expectedKey);
     const { journey } = request.routeOptions.config;
     if (!journey) return;
 
@@ -55,11 +63,12 @@ export function trackJourneys(app: FastifyInstance, logger: Logger): void {
       }
 
       const outcome = outcomeOf(request);
-      duration.record(durationMs / 1000, { journey, outcome, synthetic: false });
+      duration.record(durationMs / 1000, { journey, outcome, synthetic: request.synthetic });
       context.with(requestContext, () => {
         logger[outcome === 'failed' ? 'error' : 'info']('journey_completed', {
           journey,
           outcome,
+          synthetic: request.synthetic,
           route: request.routeOptions.url,
           duration_ms: Math.round(durationMs),
           order_id: request.result.orderId,
@@ -73,6 +82,11 @@ export function trackJourneys(app: FastifyInstance, logger: Logger): void {
   // Lets Grafana find the traces behind a metric by searching for the same journey and outcome.
   app.addHook('onSend', async (request) => {
     const { journey } = request.routeOptions.config;
-    if (journey) trace.getActiveSpan()?.setAttributes({ 'app.journey': journey, 'app.outcome': outcomeOf(request) });
+    if (!journey) return;
+    trace.getActiveSpan()?.setAttributes({
+      'app.journey': journey,
+      'app.outcome': outcomeOf(request),
+      'app.synthetic': request.synthetic,
+    });
   });
 }

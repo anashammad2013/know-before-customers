@@ -60,13 +60,13 @@ export function openShopDb(location: string) {
 
   const selectProducts = db.prepare('SELECT id, name, price_cents FROM products ORDER BY id');
   const insertOrder = db.prepare(
-    "INSERT INTO orders (id, status, total_cents, created_at, updated_at) VALUES (?, 'pending', ?, ?, ?)",
+    "INSERT INTO orders (id, status, total_cents, synthetic, created_at, updated_at) VALUES (?, 'pending', ?, ?, ?, ?)",
   );
   const insertItem = db.prepare(
     'INSERT INTO order_items (order_id, product_id, quantity, unit_price_cents) VALUES (?, ?, ?, ?)',
   );
   const updateStatus = db.prepare('UPDATE orders SET status = ?, updated_at = ? WHERE id = ?');
-  const selectOrder = db.prepare('SELECT status, total_cents FROM orders WHERE id = ?');
+  const selectOrder = db.prepare('SELECT status, total_cents, synthetic FROM orders WHERE id = ?');
 
   const listProducts = () => traced('SELECT', 'products', () => selectProducts.all() as unknown as Product[]);
 
@@ -74,7 +74,7 @@ export function openShopDb(location: string) {
     listProducts,
 
     /** Prices come from the products table. Returns null when an item refers to an unknown product. */
-    createOrder(items: OrderItem[]): CreatedOrder | null {
+    createOrder(items: OrderItem[], synthetic: boolean): CreatedOrder | null {
       const prices = new Map(listProducts().map((product) => [product.id, product.price_cents]));
       const lines: Array<OrderItem & { unitPriceCents: number }> = [];
       for (const item of items) {
@@ -90,7 +90,7 @@ export function openShopDb(location: string) {
       traced('INSERT', 'orders', () => {
         db.exec('BEGIN');
         try {
-          insertOrder.run(orderId, totalCents, now, now);
+          insertOrder.run(orderId, totalCents, synthetic ? 1 : 0, now, now);
           for (const line of lines) insertItem.run(orderId, line.product_id, line.quantity, line.unitPriceCents);
           db.exec('COMMIT');
         } catch (error) {
@@ -106,7 +106,7 @@ export function openShopDb(location: string) {
     },
 
     getOrder(orderId: string) {
-      return selectOrder.get(orderId) as { status: OrderStatus; total_cents: number } | undefined;
+      return selectOrder.get(orderId) as { status: OrderStatus; total_cents: number; synthetic: 0 | 1 } | undefined;
     },
 
     close: () => db.close(),

@@ -1,0 +1,40 @@
+# SLI = good requests / valid requests, from real users only.
+#   valid  every request except wrong ones (rejected), which say nothing about our health
+#   good   the right answer, in time. A declined card is a right answer.
+# The le values are the limits in GOOD_WITHIN_MS, apps/api/src/journey.ts. Change them together.
+# The objective is 99.5% over 30 days for both journeys.
+groups:
+  - name: slo_5m
+    rules:
+      - record: journey:valid_requests:rate5m
+        expr: sum by (journey) (rate(journey_duration_seconds_count{outcome!="rejected", synthetic="false"}[5m]))
+      - record: journey:good_requests:rate5m
+        expr: |
+          sum by (journey) (
+            rate(journey_duration_seconds_bucket{journey="checkout", outcome=~"success|declined", synthetic="false", le="1"}[5m])
+            or
+            rate(journey_duration_seconds_bucket{journey="browse_catalog", outcome="success", synthetic="false", le="0.5"}[5m])
+          )
+          # When nothing has succeeded yet there is no series to count. That must read as 0, not as "no data".
+          or journey:valid_requests:rate5m * 0
+      - record: journey:sli:ratio_rate5m
+        # Without traffic there is no verdict, so > 0 leaves a gap instead of 0/0.
+        expr: journey:good_requests:rate5m / (journey:valid_requests:rate5m > 0)
+
+  - name: slo_30d
+    rules:
+      - record: journey:valid_requests:increase30d
+        expr: sum by (journey) (increase(journey_duration_seconds_count{outcome!="rejected", synthetic="false"}[30d]))
+      - record: journey:good_requests:increase30d
+        expr: |
+          sum by (journey) (
+            increase(journey_duration_seconds_bucket{journey="checkout", outcome=~"success|declined", synthetic="false", le="1"}[30d])
+            or
+            increase(journey_duration_seconds_bucket{journey="browse_catalog", outcome="success", synthetic="false", le="0.5"}[30d])
+          )
+          or journey:valid_requests:increase30d * 0
+      - record: journey:sli:ratio_increase30d
+        expr: journey:good_requests:increase30d / (journey:valid_requests:increase30d > 0)
+      # 1 is an untouched budget, 0 is a spent one, and below 0 the objective is already missed.
+      - record: journey:error_budget_remaining:ratio30d
+        expr: 1 - (1 - journey:sli:ratio_increase30d) / (1 - 0.995)

@@ -11,6 +11,8 @@ export type ExportedSpan = { service: string; name: string; traceId: string; spa
 export const root = path.resolve(import.meta.dirname, '..');
 export const silentLogger: Logger = { info: () => {}, error: () => {} };
 
+export const PROBE_KEY = 'test-probe-key';
+
 const children: ChildProcess[] = [];
 const servers: Server[] = [];
 
@@ -94,7 +96,7 @@ export function startService(
 }
 
 export async function startShop(otlpUrl: string, onOutput: { api?: (text: string) => void; payments?: (text: string) => void } = {}) {
-  const env = { OTEL_EXPORTER_OTLP_ENDPOINT: otlpUrl, PAYMENTS_API_KEY: 'test-key' };
+  const env = { OTEL_EXPORTER_OTLP_ENDPOINT: otlpUrl, PAYMENTS_API_KEY: 'test-key', PROBE_KEY };
   const paymentsUrl = await startService('payments', { ...env, PAYMENTS_PORT: '0' }, onOutput.payments);
   return startService('api', { ...env, API_PORT: '0', DB_PATH: ':memory:', PAYMENTS_URL: paymentsUrl }, onOutput.api);
 }
