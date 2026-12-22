@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { buildApiApp } from '../apps/api/src/app.ts';
 import { openShopDb, type ShopDb } from '../apps/api/src/db.ts';
 import { buildPaymentsApp, type FaultMode } from '../apps/payments/src/app.ts';
+import { silentLogger as logger } from './helpers.ts';
 
 const API_KEY = 'test-key';
 const cart = [{ product_id: 'p1', quantity: 2 }];
@@ -13,9 +14,9 @@ let api: FastifyInstance;
 
 beforeEach(async () => {
   db = openShopDb(':memory:');
-  payments = buildPaymentsApp({ apiKey: API_KEY, faultInjectionEnabled: true, slowDelayMs: 600 });
+  payments = buildPaymentsApp({ apiKey: API_KEY, faultInjectionEnabled: true, slowDelayMs: 600, logger });
   const url = await payments.listen({ host: '127.0.0.1', port: 0 });
-  api = buildApiApp({ db, payments: { url, apiKey: API_KEY, timeoutMs: 200 } });
+  api = buildApiApp({ db, payments: { url, apiKey: API_KEY, timeoutMs: 200 }, logger });
 });
 
 afterEach(async () => {
@@ -90,13 +91,13 @@ describe('order status after a charge', () => {
     ['tok_ok', 'slow', 'payment_unknown'],
   ] as const)('%s with fault %s leaves the order %s', async (payment_token, fault, expected) => {
     let orderId = '';
-    const spy = buildPaymentsApp({ apiKey: API_KEY, faultInjectionEnabled: true, slowDelayMs: 600 });
+    const spy = buildPaymentsApp({ apiKey: API_KEY, faultInjectionEnabled: true, slowDelayMs: 600, logger });
     spy.addHook('preHandler', async (request) => {
       orderId = (request.body as { order_id?: string }).order_id ?? orderId;
     });
     const url = await spy.listen({ host: '127.0.0.1', port: 0 });
     await spy.inject({ method: 'PUT', url: '/__faults', headers: { 'x-api-key': API_KEY }, payload: { mode: fault } });
-    const app = buildApiApp({ db, payments: { url, apiKey: API_KEY, timeoutMs: 200 } });
+    const app = buildApiApp({ db, payments: { url, apiKey: API_KEY, timeoutMs: 200 }, logger });
 
     await app.inject({ method: 'POST', url: '/api/checkout', payload: { items: cart, payment_token } });
 
@@ -115,7 +116,7 @@ describe('payments access', () => {
   });
 
   it('has no fault route unless fault injection is enabled', async () => {
-    const locked = buildPaymentsApp({ apiKey: API_KEY, faultInjectionEnabled: false });
+    const locked = buildPaymentsApp({ apiKey: API_KEY, faultInjectionEnabled: false, logger });
     const response = await locked.inject({
       method: 'PUT',
       url: '/__faults',

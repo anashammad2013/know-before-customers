@@ -16,5 +16,18 @@
     "version": "13.4.1",
     "url": "https://dl.grafana.com/grafana/release/13.4.1/grafana_13.4.1_50820429376_windows_amd64.tar.gz",
     "sha256": "01e7d5df278d1da4d50d26c22dc32d384723cdde177685500e3e2d8fe56a5dbc"
+  },
+  {
+    "name": "prometheus",
+    "version": "3.17.0",
+    "url": "https://github.com/prometheus/prometheus/releases/download/v3.17.0/prometheus-3.17.0.windows-amd64.tar.gz",
+    "sha256": "08fe5229eb2feb58c0ae898c96b6fa74288924ae3f92db139fecbe3bd47c7e19",
+    "strip": 1
+  },
+  {
+    "name": "loki",
+    "version": "3.7.11",
+    "url": "https://github.com/grafana/loki/releases/download/v3.7.11/loki-windows-amd64.exe.zip",
+    "sha256": "25614f6ac51ffc596a699a77a37ebf6a814587565ea23eb2d4c49e3b7a71efbb"
   }
 ]

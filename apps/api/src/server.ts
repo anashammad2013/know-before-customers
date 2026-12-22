@@ -1,5 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
+import { createLogger } from '@shop/telemetry/logger';
 import { buildApiApp } from './app.ts';
 import { openShopDb } from './db.ts';
 
@@ -11,6 +12,7 @@ mkdirSync(path.dirname(dbPath), { recursive: true });
 
 const app = buildApiApp({
   db: openShopDb(dbPath),
+  logger: createLogger('api'),
   payments: {
     url: PAYMENTS_URL ?? 'http://127.0.0.1:4001',
     apiKey: PAYMENTS_API_KEY,

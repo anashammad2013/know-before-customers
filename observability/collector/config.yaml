@@ -2,6 +2,10 @@
 extensions:
   health_check:
     endpoint: 127.0.0.1:13133
+  # Remembers how far each log file was read, so a restart neither loses nor repeats lines.
+  file_storage/offsets:
+    directory: .data/collector
+    create_directory: true
 
 receivers:
   otlp/services:
@@ -14,13 +18,111 @@ receivers:
       http:
         endpoint: 127.0.0.1:4319
         max_request_body_size: 262144
+  file_log/services:
+    include: [.data/logs/api.log, .data/logs/payments.log]
+    start_at: beginning
+    storage: file_storage/offsets
+    include_file_name: false
+    operators:
+      # Only structured lines are shipped. A crash dump can quote user input, so it stays on this machine.
+      - type: filter
+        expr: 'not (body matches "^{.*}$")'
+      - type: json_parser
+        timestamp:
+          parse_from: attributes.time
+          layout_type: gotime
+          layout: '2006-01-02T15:04:05.000Z07:00'
+        severity:
+          parse_from: attributes.level
+      - type: trace_parser
+        if: attributes.trace_id != nil
+        trace_id:
+          parse_from: attributes.trace_id
+        span_id:
+          parse_from: attributes.span_id
+      - type: move
+        from: attributes.event
+        to: body
+      - type: move
+        from: attributes.service
+        to: resource["service.name"]
+      - type: retain
+        fields:
+          - attributes.order_id
+          - attributes.journey
+          - attributes.outcome
+          - attributes.route
+          - attributes.http_status
+          - attributes.duration_ms
+          - attributes.error_code
+          - attributes.error_type
+          - attributes.error_stack
 
 processors:
   memory_limiter:
     check_interval: 1s
     limit_mib: 256
     spike_limit_mib: 64
-  # Overwrites whatever name the browser claims, so it cannot pose as api or payments.
+
+  # Libraries put the query string in url.path and url.full, and error messages that quote user input in the status.
+  transform/spans:
+    trace_statements:
+      - replace_pattern(span.attributes["url.path"], "\\?.*$", "")
+      - replace_pattern(span.attributes["url.full"], "\\?.*$", "")
+      - set(span.status.message, "")
+
+  # Libraries decide what goes on a span and can add more in any upgrade, so only known attributes are kept.
+  # This also applies to span events, which is where exception messages end up.
+  redaction/spans:
+    allow_all_keys: false
+    allowed_keys:
+      - service.name
+      - telemetry.sdk.language
+      - telemetry.sdk.name
+      - telemetry.sdk.version
+      - http.request.method
+      - http.response.status_code
+      - http.route
+      - url.full
+      - url.path
+      - server.address
+      - server.port
+      - error.type
+      - db.system.name
+      - db.operation.name
+      - db.collection.name
+      - app.order.id
+      - app.journey
+      - app.outcome
+    blocked_values: &sensitive_values
+      - '[\w.+-]+(@|%40)[\w-]+\.[\w.-]+'
+      - '(?i)bearer\s+\S+'
+      - '\btok_\w+'
+      # Card numbers, written the ways people write them. Allowing a dash anywhere would also match some order ids.
+      - '\b\d{13,19}\b'
+      - '\b\d{4}[ -]\d{4}[ -]\d{4}[ -]\d{1,7}\b'
+      - '\b\d{4}[ -]\d{6}[ -]\d{5}\b'
+    summary: silent
+
+  # Services already log an allowlist, so a masked value here means someone made a mistake.
+  # redaction.masked.count on the record shows where.
+  redaction/logs:
+    allow_all_keys: true
+    blocked_key_patterns:
+      - '(?i).*(password|secret|token|authorization|cookie|api_?key|card_?number|email|phone).*'
+    blocked_values: *sensitive_values
+    summary: info
+
+  # Browser telemetry can be forged by anyone, so it gets a shorter list and never its own choice of name.
+  redaction/browser:
+    allow_all_keys: false
+    allowed_keys:
+      - http.request.method
+      - http.response.status_code
+      - url.path
+      - error.type
+    blocked_values: *sensitive_values
+    summary: silent
   resource/browser:
     attributes:
       - key: service.name
@@ -35,18 +137,34 @@ exporters:
     # Batching belongs to the exporter: the separate batch processor is deprecated.
     sending_queue:
       batch: {}
+  otlp_http/prometheus:
+    endpoint: http://127.0.0.1:9090/api/v1/otlp
+    sending_queue:
+      batch: {}
+  otlp_http/loki:
+    endpoint: http://127.0.0.1:3100/otlp
+    sending_queue:
+      batch: {}
 
 service:
-  extensions: [health_check]
+  extensions: [health_check, file_storage/offsets]
   telemetry:
     metrics:
       level: none
   pipelines:
     traces/services:
       receivers: [otlp/services]
-      processors: [memory_limiter]
+      processors: [memory_limiter, transform/spans, redaction/spans]
       exporters: [otlp_grpc/tempo]
     traces/browser:
       receivers: [otlp/browser]
-      processors: [memory_limiter, resource/browser]
+      processors: [memory_limiter, transform/spans, redaction/browser, resource/browser]
       exporters: [otlp_grpc/tempo]
+    metrics/services:
+      receivers: [otlp/services]
+      processors: [memory_limiter]
+      exporters: [otlp_http/prometheus]
+    logs/services:
+      receivers: [file_log/services]
+      processors: [memory_limiter, redaction/logs]
+      exporters: [otlp_http/loki]

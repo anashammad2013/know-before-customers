@@ -1,66 +1,9 @@
 // Runs the real processes with the real telemetry bootstrap and reads what they export.
-import { spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { createServer, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
-import path from 'node:path';
 import { afterEach, expect, it } from 'vitest';
+import { startReceiver, startShop, stopEverything, type ExportedSpan } from './helpers.ts';
 
-type Attribute = { key: string; value: { stringValue?: string } };
-type ExportedSpan = { service: string; name: string; traceId: string; spanId: string; parentSpanId?: string };
-
-const root = path.resolve(import.meta.dirname, '..');
-const children: ChildProcess[] = [];
-let receiver: Server | undefined;
-
-afterEach(async () => {
-  for (const child of children.splice(0)) child.kill();
-  await new Promise((resolve) => (receiver ? receiver.close(resolve) : resolve(undefined)));
-  receiver = undefined;
-});
-
-async function startReceiver() {
-  const spans: ExportedSpan[] = [];
-  const resourceKeys = new Set<string>();
-  receiver = createServer(async (request, response) => {
-    let body = '';
-    for await (const chunk of request) body += chunk;
-    for (const { resource, scopeSpans } of JSON.parse(body).resourceSpans) {
-      const attributes: Attribute[] = resource.attributes;
-      for (const { key } of attributes) resourceKeys.add(key);
-      const service = attributes.find(({ key }) => key === 'service.name')?.value.stringValue ?? '';
-      for (const scope of scopeSpans) for (const span of scope.spans) spans.push({ ...span, service });
-    }
-    response.setHeader('content-type', 'application/json').end('{}');
-  });
-  await new Promise<void>((resolve) => receiver?.listen(0, '127.0.0.1', resolve));
-  return { spans, resourceKeys, url: `http://127.0.0.1:${(receiver.address() as AddressInfo).port}` };
-}
-
-function startService(name: 'api' | 'payments', env: Record<string, string>): Promise<string> {
-  const child = spawn(process.execPath, ['--import', '@shop/telemetry/register', `apps/${name}/src/server.ts`], {
-    cwd: root,
-    env: { ...process.env, OTEL_SERVICE_NAME: name, OTEL_BSP_SCHEDULE_DELAY: '100', ...env },
-  });
-  children.push(child);
-  return new Promise((resolve, reject) => {
-    let output = '';
-    const onData = (chunk: Buffer) => {
-      output += chunk;
-      const url = /listening on (http:\S+)/.exec(output)?.[1];
-      if (url) resolve(url);
-    };
-    child.stdout.on('data', onData);
-    child.stderr.on('data', onData);
-    child.once('exit', (code) => reject(new Error(`${name} exited with ${code}: ${output}`)));
-  });
-}
-
-async function startShop(otlpUrl: string) {
-  const env = { OTEL_EXPORTER_OTLP_ENDPOINT: otlpUrl, PAYMENTS_API_KEY: 'test-key' };
-  const paymentsUrl = await startService('payments', { ...env, PAYMENTS_PORT: '0' });
-  return startService('api', { ...env, API_PORT: '0', DB_PATH: ':memory:', PAYMENTS_URL: paymentsUrl });
-}
+afterEach(stopEverything);
 
 const buy = (apiUrl: string, headers: Record<string, string> = {}) =>
   fetch(`${apiUrl}/api/checkout`, {

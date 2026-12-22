@@ -1,19 +1,51 @@
 import { trace } from '@opentelemetry/api';
+import { describeError, type Logger } from '@shop/telemetry/logger';
 import Fastify, { type FastifyError, type FastifyInstance, type FastifyReply } from 'fastify';
 import type { OrderItem, OrderStatus, ShopDb } from './db.ts';
+import { trackJourneys, type Outcome } from './journey.ts';
 import { chargeCard, type ChargeResult, type PaymentsConfig } from './payments-client.ts';
 
 type CheckoutBody = { items: OrderItem[]; payment_token: string };
-type ApiError = { status: number; code: string; message: string };
+type ApiError = { status: number; code: string; message: string; outcome: Outcome };
 
 const ERRORS = {
-  invalid_request: { status: 400, code: 'invalid_request', message: 'The request is not valid.' },
-  unknown_product: { status: 400, code: 'unknown_product', message: 'A product in the cart does not exist.' },
-  payment_declined: { status: 402, code: 'payment_declined', message: 'The card was declined.' },
-  not_found: { status: 404, code: 'not_found', message: 'Not found.' },
-  internal_error: { status: 500, code: 'internal_error', message: 'Something went wrong on our side.' },
-  payment_unavailable: { status: 502, code: 'payment_unavailable', message: 'Payment is not available right now.' },
-  payment_timeout: { status: 504, code: 'payment_timeout', message: 'Payment took too long. Do not pay again yet.' },
+  invalid_request: {
+    status: 400,
+    code: 'invalid_request',
+    message: 'The request is not valid.',
+    outcome: 'rejected',
+  },
+  unknown_product: {
+    status: 400,
+    code: 'unknown_product',
+    message: 'A product in the cart does not exist.',
+    outcome: 'rejected',
+  },
+  payment_declined: {
+    status: 402,
+    code: 'payment_declined',
+    message: 'The card was declined.',
+    outcome: 'declined',
+  },
+  not_found: { status: 404, code: 'not_found', message: 'Not found.', outcome: 'rejected' },
+  internal_error: {
+    status: 500,
+    code: 'internal_error',
+    message: 'Something went wrong on our side.',
+    outcome: 'failed',
+  },
+  payment_unavailable: {
+    status: 502,
+    code: 'payment_unavailable',
+    message: 'Payment is not available right now.',
+    outcome: 'failed',
+  },
+  payment_timeout: {
+    status: 504,
+    code: 'payment_timeout',
+    message: 'Payment took too long. Do not pay again yet.',
+    outcome: 'failed',
+  },
 } satisfies Record<string, ApiError>;
 
 // An unanswered charge is not a failed charge: the card may have been debited.
@@ -71,26 +103,35 @@ const checkoutSchema = {
 };
 
 function sendError(reply: FastifyReply, error: ApiError) {
+  Object.assign(reply.request.result, { outcome: error.outcome, errorCode: error.code });
   const traceId = trace.getActiveSpan()?.spanContext().traceId ?? null;
   return reply.code(error.status).send({ error_code: error.code, message: error.message, trace_id: traceId });
 }
 
-export function buildApiApp({ db, payments }: { db: ShopDb; payments: PaymentsConfig }): FastifyInstance {
+export type ApiOptions = { db: ShopDb; payments: PaymentsConfig; logger: Logger };
+
+export function buildApiApp({ db, payments, logger }: ApiOptions): FastifyInstance {
   // Fastify's defaults silently drop unknown fields and convert types. The contract is strict instead.
   const app = Fastify({ ajv: { customOptions: { removeAdditional: false, coerceTypes: false } } });
+  trackJourneys(app, logger);
 
   app.setNotFoundHandler((_request, reply) => sendError(reply, ERRORS.not_found));
   app.setErrorHandler<FastifyError>((error, _request, reply) => {
     const isClientError = error.statusCode !== undefined && error.statusCode < 500;
-    if (!isClientError) trace.getActiveSpan()?.setAttribute('error.type', error.name);
+    if (!isClientError) {
+      trace.getActiveSpan()?.setAttribute('error.type', error.name);
+      logger.error('unhandled_error', describeError(error));
+    }
     return sendError(reply, isClientError ? ERRORS.invalid_request : ERRORS.internal_error);
   });
 
-  app.get('/api/products', async () => db.listProducts());
+  app.get('/api/products', { config: { journey: 'browse_catalog' } }, async () => db.listProducts());
 
-  app.post<{ Body: CheckoutBody }>('/api/checkout', { schema: checkoutSchema }, async (request, reply) => {
+  const checkoutRoute = { schema: checkoutSchema, config: { journey: 'checkout' as const } };
+  app.post<{ Body: CheckoutBody }>('/api/checkout', checkoutRoute, async (request, reply) => {
     const order = db.createOrder(request.body.items);
     if (!order) return sendError(reply, ERRORS.unknown_product);
+    request.result.orderId = order.orderId;
     trace.getActiveSpan()?.setAttribute('app.order.id', order.orderId);
 
     const result = await chargeCard(payments, {

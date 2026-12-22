@@ -1,0 +1,5 @@
+# Metrics are pushed by the Collector over OTLP, so there is nothing to scrape.
+storage:
+  tsdb:
+    # The Collector sends batches in parallel, so points can arrive slightly out of order.
+    out_of_order_time_window: 10m

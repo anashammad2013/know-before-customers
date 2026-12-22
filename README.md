@@ -27,8 +27,8 @@ npm run dev
 ```
 
 - `setup` ينشئ `.env` بمفاتيح عشوائية.
-- `tools` ينزّل Collector وTempo وGrafana إلى `.tools/` ويتحقق من SHA-256.
-- `dev` يشغّل كل شيء. المتجر على http://127.0.0.1:5173 وGrafana على http://127.0.0.1:3300/explore
+- `tools` ينزّل Collector وTempo وLoki وPrometheus وGrafana إلى `.tools/` ويتحقق من SHA-256.
+- `dev` يشغّل كل شيء. المتجر على http://127.0.0.1:5173 والـ dashboard على http://127.0.0.1:3300/d/shop
 
 لتشغيل كل قسم في terminal مستقل استخدم `npm run dev:obs` و`npm run dev:app`. الـ logs في `.data/logs/`.
 
@@ -40,7 +40,17 @@ npm run dev
 npm run fault -- slow
 ```
 
-القيم المتاحة: `error` و`slow` و`none`. اشترِ من المتجر، وانسخ رقم المتابعة، والصقه في Explore في Grafana. الـ trace الجديد يظهر بالرقم بعد نحو 5 ثوانٍ، وفي البحث بعد نحو 30.
+القيم المتاحة: `error` و`slow` و`none`. اشترِ من المتجر، ثم تتبع العطل من الـ dashboard:
+
+1. اضغط على نقطة من خط `failed`، ثم "افتح طلبات هذه النتيجة".
+2. افتح أي trace لترى أين توقف الطلب.
+3. اضغط "Related logs" لترى logs الطلب نفسه من الخدمتين.
+
+ويمكنك البدء من لوحة "الأعطال الأخيرة"، أو من رقم المتابعة الذي يراه المستخدم: الصقه في Explore. الـ trace الجديد يظهر بالرقم بعد نحو 5 ثوانٍ، وفي البحث بعد نحو 30.
+
+## إضافة حقل إلى الـ logs
+
+الـ logger يكتب الحقول المسموحة فقط. أضف الحقل في `packages/telemetry/src/logger.ts` وفي `retain` داخل `observability/collector/config.yaml`. وأي attribute جديد على span يُضاف إلى `redaction/spans` في الملف نفسه.
 
 ## الفحوصات
 

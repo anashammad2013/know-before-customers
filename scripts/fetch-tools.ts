@@ -7,7 +7,14 @@ import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
 
-type Tool = { name: string; version: string; url: string; sha256: string };
+type Tool = {
+  name: string;
+  version: string;
+  url: string;
+  sha256: string;
+  /** Leading folders to drop. Windows cannot start a program whose path is longer than about 260 characters. */
+  strip?: number;
+};
 
 const run = promisify(execFile);
 const root = path.resolve(import.meta.dirname, '..');
@@ -73,7 +80,7 @@ async function fetchTool(tool: Tool): Promise<void> {
     return;
   }
 
-  const archive = `${target}.tar.gz`;
+  const archive = `${target}.archive`;
   const staging = `${target}.partial`;
   await rm(staging, { recursive: true, force: true });
   await mkdir(staging, { recursive: true });
@@ -89,9 +96,9 @@ async function fetchTool(tool: Tool): Promise<void> {
   }
   console.log(`${tool.name} ${tool.version}: checksum OK, extracting`);
 
-  // Windows ships bsdtar. The full path avoids Git Bash's tar, which reads "C:" as a remote host.
+  // Windows ships bsdtar, which also reads zip files. The full path avoids Git Bash's tar, which reads "C:" as a remote host.
   const tar = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe');
-  await run(tar, ['-xzf', archive, '-C', staging]);
+  await run(tar, ['-xf', archive, '-C', staging, '--strip-components', String(tool.strip ?? 0)]);
   await rename(staging, target); // The final name only ever exists for a complete install.
   await rm(archive);
   console.log(`${tool.name} ${tool.version}: installed`);

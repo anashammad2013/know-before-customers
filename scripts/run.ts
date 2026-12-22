@@ -5,7 +5,15 @@ import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseEnv } from 'node:util';
 
-type Service = { name: string; command: string; args: string[]; env?: Record<string, string>; readyUrl: string };
+type Service = {
+  name: string;
+  command: string;
+  args: string[];
+  env?: Record<string, string>;
+  readyUrl: string;
+  /** The Collector ships this log, so lines written while it was down must survive a restart. */
+  keepLog?: boolean;
+};
 
 const root = path.resolve(import.meta.dirname, '..');
 const envFile = path.join(root, '.env');
@@ -27,6 +35,7 @@ const instrumented = (name: string) => ({
   command: process.execPath,
   args: ['--import', '@shop/telemetry/register', `apps/${name}/src/server.ts`],
   env: { ...appEnv, OTEL_SERVICE_NAME: name },
+  keepLog: true,
 });
 
 const groups: Record<string, Service[]> = {
@@ -36,6 +45,27 @@ const groups: Record<string, Service[]> = {
       command: tool('tempo', 'tempo.exe'),
       args: ['-config.file=observability/tempo/tempo.yaml'],
       readyUrl: 'http://127.0.0.1:3200/ready',
+    },
+    {
+      name: 'loki',
+      command: tool('loki', 'loki-windows-amd64.exe'),
+      args: ['-config.file=observability/loki/loki.yaml'],
+      readyUrl: 'http://127.0.0.1:3100/ready',
+    },
+    {
+      name: 'prometheus',
+      command: tool('prometheus', 'prometheus.exe'),
+      args: [
+        '--config.file=observability/prometheus/prometheus.yaml',
+        '--storage.tsdb.path=.data/prometheus',
+        '--storage.tsdb.retention.time=35d', // The SLO window is 30 days.
+        '--web.listen-address=127.0.0.1:9090',
+        '--web.enable-otlp-receiver',
+        // Starts every new series at 0. Otherwise increase() skips the first batch, which may be the first failures.
+        '--enable-feature=created-timestamp-zero-ingestion',
+        '--log.level=warn',
+      ],
+      readyUrl: 'http://127.0.0.1:9090/-/ready',
     },
     {
       name: 'collector',
@@ -50,6 +80,7 @@ const groups: Record<string, Service[]> = {
       env: {
         GF_PATHS_DATA: path.join(root, '.data', 'grafana'),
         GF_PATHS_PROVISIONING: path.join(root, 'observability', 'grafana', 'provisioning'),
+        DASHBOARDS_PATH: path.join(root, 'observability', 'grafana', 'dashboards'),
       },
       readyUrl: 'http://127.0.0.1:3300/api/health',
     },
@@ -73,7 +104,7 @@ function start(service: Service): ChildProcess {
   if (path.isAbsolute(service.command) && !existsSync(service.command)) {
     throw new Error(`${service.name} is not installed, run \`npm run tools\``);
   }
-  const log = openSync(path.join(logsDir, `${service.name}.log`), 'w');
+  const log = openSync(path.join(logsDir, `${service.name}.log`), service.keepLog ? 'a' : 'w');
   const child = spawn(service.command, service.args, {
     cwd: root,
     env: { ...process.env, ...service.env },
@@ -111,11 +142,11 @@ const services = selected.flatMap((name) => groups[name] ?? []);
 if (services.length === 0) throw new Error('Choose at least one group: obs, app');
 
 mkdirSync(logsDir, { recursive: true });
-for (const name of ['tempo', 'grafana']) mkdirSync(path.join(root, '.data', name), { recursive: true });
+for (const name of ['tempo', 'loki', 'grafana']) mkdirSync(path.join(root, '.data', name), { recursive: true });
 try {
   await Promise.all(services.map((service) => waitUntilReady(service, start(service))));
   if (selected.includes('app')) console.log('\nShop:    http://127.0.0.1:5173');
-  if (selected.includes('obs')) console.log('Grafana: http://127.0.0.1:3300/explore');
+  if (selected.includes('obs')) console.log('Grafana: http://127.0.0.1:3300/d/shop');
   console.log('Press Ctrl+C to stop.');
 } catch (error) {
   console.error(error instanceof Error ? error.message : error);

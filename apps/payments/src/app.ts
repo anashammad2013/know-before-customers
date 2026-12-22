@@ -1,5 +1,6 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { describeError, type Logger } from '@shop/telemetry/logger';
 import Fastify, { type FastifyInstance } from 'fastify';
 
 export type FaultMode = 'none' | 'error' | 'slow';
@@ -7,6 +8,7 @@ export type FaultMode = 'none' | 'error' | 'slow';
 export type PaymentsOptions = {
   apiKey: string;
   faultInjectionEnabled: boolean;
+  logger: Logger;
   slowDelayMs?: number;
 };
 
@@ -17,7 +19,12 @@ const digest = (value: string) => createHash('sha256').update(value).digest();
 export function buildPaymentsApp(options: PaymentsOptions): FastifyInstance {
   const app = Fastify({ ajv: { customOptions: { removeAdditional: false, coerceTypes: false } } });
   const expectedKey = digest(options.apiKey);
+  const { logger } = options;
   let fault: FaultMode = 'none';
+
+  app.addHook('onError', async (_request, _reply, error) => {
+    logger.error('unhandled_error', describeError(error));
+  });
 
   app.addHook('onRequest', async (request, reply) => {
     const provided = request.headers['x-api-key'];
@@ -43,9 +50,16 @@ export function buildPaymentsApp(options: PaymentsOptions): FastifyInstance {
       },
     },
     async (request, reply) => {
-      if (fault === 'error') return reply.code(500).send({ error_code: 'injected_fault' });
+      const { order_id, payment_token } = request.body;
+      if (fault === 'error') {
+        logger.error('charge_failed', { order_id, error_code: 'injected_fault' });
+        return reply.code(500).send({ error_code: 'injected_fault' });
+      }
       if (fault === 'slow') await sleep(options.slowDelayMs ?? 5000);
-      return { status: request.body.payment_token === 'tok_ok' ? 'approved' : 'declined' };
+
+      const status = payment_token === 'tok_ok' ? 'approved' : 'declined';
+      logger.info('charge_completed', { order_id, outcome: status });
+      return { status };
     },
   );
 
