@@ -29,28 +29,19 @@ npm run tools
 npm run dev
 ```
 
-- ‏`setup` ينشئ `.env` بمفاتيح عشوائية. أعد تشغيله بعد كل تحديث للمشروع: يضيف المتغيرات الجديدة فقط ولا يغيّر الموجود.
-- `tools` ينزّل Collector وTempo وLoki وPrometheus وAlertmanager وGrafana إلى `.tools/` ويتحقق من SHA-256.
+- ‏`setup` ينشئ ‎`.env` بمفاتيح عشوائية. أعد تشغيله بعد كل تحديث للمشروع: يضيف المتغيرات الجديدة فقط ولا يغيّر الموجود.
+- `tools` ينزّل Collector وTempo وLoki وPrometheus وAlertmanager وGrafana إلى ‎`.tools/`‎ ويتحقق من SHA-256.
 - `dev` يشغّل كل شيء. المتجر على http://127.0.0.1:5173 والـ dashboard على http://127.0.0.1:3300/d/shop
 
-لإيقاف كل شيء اضغط Ctrl+C. لتشغيل كل قسم في terminal مستقل استخدم `npm run dev:obs` و`npm run dev:app`. الـ logs في `.data/logs/`.
+لإيقاف كل شيء اضغط Ctrl+C. لتشغيل كل قسم في terminal مستقل استخدم `npm run dev:obs` و`npm run dev:app`. الـ logs في ‎`.data/logs/`‎.
 
 ## أول trace
 
-1. ضع `FAULT_INJECTION_ENABLED=true` في `.env`، ثم أوقف `npm run dev` وشغّله من جديد.
-2. عطّل الدفع من terminal آخر:
-
-   ```powershell
-   npm run fault -- error
-   ```
-
+1. ضع `FAULT_INJECTION_ENABLED=true` في ‎`.env`، ثم أوقف `npm run dev` وشغّله من جديد.
+2. عطّل الدفع من terminal آخر بالأمر `npm run fault -- error`
 3. اشترِ أي شيء من المتجر. سيفشل الدفع ويظهر رقم متابعة، فانسخه.
 4. انتظر نحو 16 ثانية، ثم افتح http://127.0.0.1:3300/explore واختر Tempo ثم TraceQL، والصق الرقم وشغّل البحث. سترى الطلب من المتصفح إلى `api` ثم `payments`، والخدمة التي فشل عندها.
-5. أصلح الدفع:
-
-   ```powershell
-   npm run fault -- none
-   ```
+5. أصلح الدفع بالأمر `npm run fault -- none`
 
 نبدأ بطلب فاشل لأن الشراء الناجح يُحفظ له trace مرة من كل 10 فقط. السبب في [لا أجد الـ trace](#لا-أجد-الـ-trace).
 
@@ -95,9 +86,13 @@ npm run dev
 
 إذا لم تجد trace فالـ logs موجودة دائماً. في Explore اختر Loki والصق رقم المتابعة مكان `TRACE_ID`:
 
+<div dir="ltr">
+
 ```
 {service_name=~"api|payments|probe"} | trace_id="TRACE_ID"
 ```
+
+</div>
 
 القواعد في `tail_sampling` داخل `observability/collector/config.yaml`. إذا زدت أي timeout في الخدمات فزد `decision_wait` معه، وإلا وصل الخطأ بعد اتخاذ القرار وضاع.
 
@@ -111,6 +106,6 @@ npm run dev
 npm run check
 ```
 
-ينفذ typecheck ثم build ثم الـ tests، ومنها فحص إعدادات Collector وTempo وLoki وPrometheus وAlertmanager. شغّله قبل كل push، فالـ CI في `.github/workflows/ci.yml` ينفذ الأمر نفسه.
+ينفذ typecheck ثم build ثم الـ tests، ومنها فحص إعدادات Collector وTempo وLoki وPrometheus وAlertmanager. شغّله قبل كل push، فالـ CI في ‎`.github/workflows/ci.yml` ينفذ الأمر نفسه.
 
 </div>

@@ -15,9 +15,13 @@
 
 اعرف أي خطأ يتكرر أكثر. في Explore اختر Loki، ثم Type: ‏Instant، والصق:
 
+<div dir="ltr">
+
 ```
 sum by (journey, error_code) (count_over_time({service_name="api"} | outcome="failed" | synthetic!="true" [3d]))
 ```
+
+</div>
 
 | النتيجة | السبب المرجح |
 |---|---|

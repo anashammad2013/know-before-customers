@@ -15,7 +15,7 @@
 
 | ما في سطر `probe_failed` | السبب المرجح |
 |---|---|
-| `api_unreachable` | ‏`api` متوقف. اقرأ آخر سطور `.data/logs/api.log`، فرسالة الانهيار لا تصل إلى Loki |
+| `api_unreachable` | ‏`api` متوقف. اقرأ آخر سطور ‎`.data/logs/api.log`، فرسالة الانهيار لا تصل إلى Loki |
 | `probe_timeout` | ‏`api` يعمل لكنه لا يرد خلال 5 ثوانٍ |
 | `502` أو `504` | العطل في الدفع. افتح السطر ثم رابط الـ trace، واتبع جدول [JourneyFastBurn](JourneyFastBurn.md) |
 | `500` | خطأ في كود `api`. ابحث عن سطر `unhandled_error` في الوقت نفسه |

@@ -13,8 +13,8 @@
 
 | ما تراه | السبب المرجح |
 |---|---|
-| الرسوم تتحرك، و"الشراء التجريبي" وحده بلا بيانات | الـ probe متوقف. اقرأ `.data/logs/probe.log` |
-| كل الرسوم توقفت، و http://127.0.0.1:13133 لا يرد | الـ Collector متوقف. اقرأ `.data/logs/collector.log` |
+| الرسوم تتحرك، و"الشراء التجريبي" وحده بلا بيانات | الـ probe متوقف. اقرأ ‎`.data/logs/probe.log` |
+| كل الرسوم توقفت، و http://127.0.0.1:13133 لا يرد | الـ Collector متوقف. اقرأ ‎`.data/logs/collector.log` |
 | كل الرسوم توقفت، والـ Collector يرد | الـ Collector لا يستطيع الإرسال إلى Prometheus. ابحث في `collector.log` عن `otlp_http/prometheus` |
 
 ```powershell
