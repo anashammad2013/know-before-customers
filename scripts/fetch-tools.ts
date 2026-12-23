@@ -1,4 +1,5 @@
 // Downloads the pinned observability tools into .tools/ and verifies SHA-256 before extracting.
+// Usage: npm run tools [-- name ...]. Without names it fetches all of them.
 import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { createReadStream, existsSync } from 'node:fs';
@@ -104,7 +105,11 @@ async function fetchTool(tool: Tool): Promise<void> {
   console.log(`${tool.name} ${tool.version}: installed`);
 }
 
-const tools: Tool[] = JSON.parse(await readFile(path.join(root, 'scripts', 'tools.json'), 'utf8'));
+const pinned: Tool[] = JSON.parse(await readFile(path.join(root, 'scripts', 'tools.json'), 'utf8'));
+const names = process.argv.slice(2);
+const unknown = names.filter((name) => !pinned.some((tool) => tool.name === name));
+if (unknown.length > 0) throw new Error(`Not in tools.json: ${unknown.join(', ')}`);
+const tools = names.length > 0 ? pinned.filter((tool) => names.includes(tool.name)) : pinned;
 await mkdir(toolsDir, { recursive: true });
 const results = await Promise.allSettled(tools.map(fetchTool));
 const failures = results.filter((r) => r.status === 'rejected');

@@ -1,6 +1,6 @@
 # اعرف العطل قبل الزبون: خطة المشروع
 
-**الحالة:** المراحل من 1 إلى 5 مكتملة. المرحلة 6 بانتظار الموافقة على البدء.
+**الحالة:** المراحل الست مكتملة. لم يُرفع المشروع إلى GitHub بعد، فالـ CI لم يعمل هناك. الخطوة التالية من القسم 9 بعد موافقتك.
 **آخر تحديث:** 2026-12-23
 
 | المرحلة | الحالة |
@@ -10,9 +10,9 @@
 | 3. SLO وprobe | مكتملة |
 | 4. التنبيهات والـ runbooks | مكتملة |
 | 5. Tail sampling وضبط التكلفة | مكتملة |
-| 6. CI وREADME وتجربة من الصفر | لم تبدأ |
+| 6. CI وREADME وتجربة من الصفر | مكتملة، عدا التشغيل على GitHub |
 
-هذه الجلسة: المراحل من 1 إلى 5.
+هذه الجلسة: المراحل من 1 إلى 6.
 
 ---
 
@@ -319,6 +319,8 @@ erDiagram
 | ‏`forward` connector قبل الـ sampling | كل pipeline يقرر وحده، فيجب أن تلتقي spans المتصفح والخدمات أولاً، وإلا احتفظنا بنصف trace |
 | ‏`decision_wait: 15s` | أطول طلب عندنا 5 ثوانٍ، والخدمة ترسل الـ spans خلال 5 أخرى. الأقصر يضيع أخطاء، والأطول يؤخر ظهور الـ trace. **أي زيادة في timeout تحتاج زيادته** |
 | OTLP HTTP إلى Tempo بدل gRPC | مثل Prometheus وLoki، فتفحص الـ tests الـ exporter الحقيقي وطابوره لا بديلاً عنه |
+| الـ CI على Windows runner | ‏`tools.json` يثبّت نسخ Windows فقط، فنختبر الأدوات نفسها التي نشغّلها. البديل Linux أرخص، لكنه يحتاج نسخاً ثانية من كل أداة. ‏Windows مجاني للمستودع العام، وللخاص بـ 0.010$ للدقيقة ضمن 12$ مجانية شهرياً |
+| فحص الإعدادات داخل الـ tests | أمر واحد محلياً وفي الـ CI، بلا سكربت إضافي |
 | ‏`created-timestamp-zero-ingestion` في Prometheus | بدونه يبدأ كل series جديد من أول قيمة تصله، فلا يرى `increase()` أول دفعة أعطال. الـ flag تجريبي، فنعيد فحصه عند كل ترقية |
 
 ---
@@ -501,12 +503,30 @@ erDiagram
 **لم يُختبر:** أكثر من نحو 250 طلباً في الثانية من المتجر نفسه، وحذف الـ traces بعد 3 أيام فعلية، وأكثر من Collector واحد.
 
 ### المرحلة 6: CI وREADME وتجربة من الصفر
-- GitHub Actions: typecheck، وtests، وفحص إعدادات Collector وPrometheus وAlertmanager.
+- GitHub Actions: typecheck، وbuild، وtests، وفحص إعدادات Collector وTempo وLoki وPrometheus وAlertmanager.
 
 **معيار النجاح:**
 - أمر محلي واحد ينفذ فحوصات الـ CI نفسها وينجح.
 - تنفيذ خطوات README في مجلد جديد فارغ حتى يظهر أول trace.
 - تشغيل الـ CI على GitHub يحتاج push، ولن أفعله دون إذنك.
+
+**النتيجة (2026-12-23):**
+
+| المعيار | الدليل |
+|---|---|
+| أمر محلي واحد | ‏`npm run check` ينجح في نحو 30 ثانية، و69 test من 69 |
+| الـ CI ينفذ الأمر نفسه | نفّذنا أوامر `ci.yml` كما هي في نسخة نظيفة بلا `.env` وعلى نواتين فقط: نجحت، والفحص أخذ 59 ثانية. وملف الـ CI مطابق لمخطط GitHub المنشور |
+| الفحص يفشل عند الخلل | أفسدنا نوعاً في TypeScript، والـ build، ورد البطاقة المرفوضة، وإعدادات الأدوات الخمس: كُشفت كلها |
+| README من الصفر | مجلد فارغ وتنزيل كامل. الحزم والمفاتيح والأدوات في نحو دقيقة، والتشغيل في 22 ثانية |
+| أول trace | شراء فاشل من المتصفح ظهر في Grafana بـ 9 spans من `web` و`api` و`payments`، وبقي بعد إعادة التشغيل |
+
+**ما كشفته التجربة من الصفر:**
+- **كان Tempo يكتب خارج مجلد المشروع منذ المرحلة 1.** ثلاثة من مساراته الافتراضية تبدأ بـ `/var/tempo`، وهي على Windows ‏`C:\var\tempo`. كل المسارات الآن داخل `.data/`. المجلد القديم ما زال موجوداً، وحذفه قرارك.
+- كان Tempo يحتاج 30 ثانية ليتوقف، فيُقتل دائماً بعد 5. الآن يتوقف في أقل من ثانية، والمنظومة كلها في نحو ثانيتين.
+- كانت إعادة التشغيل فور Ctrl+C تفشل، لأن النسخة السابقة لم تترك المنافذ بعد. ‏`run.ts` ينتظرها الآن حتى 10 ثوانٍ، ثم يسمّي العنوان المشغول.
+- لم يكن الـ README يقود إلى أول trace، لأن الشراء الناجح يُحفظ له trace مرة من كل 10. أضفنا خطوات تبدأ بطلب فاشل.
+
+**لم يُختبر:** الـ CI على GitHub نفسه، وجهاز آخر أو نظام غير Windows 11، والـ npm cache كان موجوداً على الجهاز فتثبيت الحزم أول مرة أبطأ. والـ CI لا يفحص Grafana ولا الـ dashboard.
 
 ---
 
@@ -536,6 +556,7 @@ erDiagram
 | سرعة التنزيل تتفاوت بشدة بين الاتصالات | السكربت ينزّل أجزاء متوازية ويعيد طلب البطيء منها |
 | OTel للمتصفح ما زال experimental | نستخدمه للـ traces فقط، ولا يعتمد عليه الـ SLI ولا التنبيهات |
 | SDK 3.x حديث، وأمثلة كثيرة على الإنترنت لإصدارات أقدم | نعتمد على README الحزم نفسها، ونثبّت الإصدارات في lockfile |
+| أداة تكتب خارج المشروع بمسار افتراضي | حدث مع Tempo. بعد كل ترقية نفحص المسارات الافتراضية، ونبحث عن مجلدات جديدة في `C:\` |
 | Loki أقل استخداماً على Windows | عمل في المرحلة 2 بلا مشاكل |
 
 ---
@@ -550,6 +571,8 @@ erDiagram
 - [OTel JS: دليل الانتقال إلى SDK 3.x](https://github.com/open-telemetry/opentelemetry-js/blob/main/doc/3.x/migration-guide.md)
 - [OTel JS: issue دعم exemplars](https://github.com/open-telemetry/opentelemetry-js/issues/5147)
 - [@fastify/otel](https://github.com/fastify/otel)
+- [GitHub Actions: الأسعار](https://docs.github.com/en/billing/reference/actions-runner-pricing)
+- [actions/setup-node](https://github.com/actions/setup-node) و[actions/cache](https://github.com/actions/cache)
 - [Tail sampling processor](https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/main/processor/tailsamplingprocessor)
 - [Redaction processor](https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/main/processor/redactionprocessor)
 - [Prometheus كـ OTLP backend](https://prometheus.io/docs/guides/opentelemetry/)

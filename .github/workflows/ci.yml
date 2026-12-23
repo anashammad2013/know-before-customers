@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: windows-2025 # scripts/tools.json only pins Windows builds.
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/cache@v6
+        with:
+          path: .tools
+          # This file is part of the key because it chooses which tools are fetched.
+          key: tools-${{ hashFiles('scripts/tools.json', '.github/workflows/ci.yml') }}
+      - run: npm ci
+      # Everything the checks start. Grafana is not among them, and it is more than half of the download.
+      - run: npm run tools -- otelcol-contrib tempo loki prometheus alertmanager
+      # The same command a developer runs before pushing.
+      - run: npm run check

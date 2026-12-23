@@ -21,6 +21,17 @@ storage:
     local:
       path: .data/tempo/blocks
 
+# These default to /var/tempo, which on Windows is C:\var\tempo.
+live_store:
+  wal:
+    path: .data/tempo/live-store/traces
+  shutdown_marker_dir: .data/tempo/live-store/shutdown-marker
+backend_scheduler:
+  local_work_path: .data/tempo/scheduler
+
+backend_worker:
+  finish_on_shutdown_timeout: 1s # The default is 30s, far longer than Ctrl+C waits.
+
 overrides:
   defaults:
     compaction:

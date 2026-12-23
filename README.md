@@ -1,12 +1,13 @@
 # اعرف العطل قبل الزبون
 
-متجر صغير حوله منظومة observability. الخطة والقرارات وحالة المراحل في [docs/PLAN.md](docs/PLAN.md).
+متجر صغير حوله منظومة observability: ‏metrics وlogs وtraces مترابطة، وSLO للتصفح والشراء، وأربعة تنبيهات لكل منها runbook. الخطة والقرارات وحالة المراحل في [docs/PLAN.md](docs/PLAN.md).
 
 ## المتطلبات
 
 - Windows x64
 - Node 24 أو أحدث
-- نحو 3GB على القرص
+- نحو 3GB على القرص، وتنزيل نحو 850MB
+- نحو 1.5GB من الذاكرة أثناء التشغيل
 
 ## التشغيل
 
@@ -30,7 +31,26 @@ npm run dev
 - `tools` ينزّل Collector وTempo وLoki وPrometheus وAlertmanager وGrafana إلى `.tools/` ويتحقق من SHA-256.
 - `dev` يشغّل كل شيء. المتجر على http://127.0.0.1:5173 والـ dashboard على http://127.0.0.1:3300/d/shop
 
-لتشغيل كل قسم في terminal مستقل استخدم `npm run dev:obs` و`npm run dev:app`. الـ logs في `.data/logs/`.
+لإيقاف كل شيء اضغط Ctrl+C. لتشغيل كل قسم في terminal مستقل استخدم `npm run dev:obs` و`npm run dev:app`. الـ logs في `.data/logs/`.
+
+## أول trace
+
+1. ضع `FAULT_INJECTION_ENABLED=true` في `.env`، ثم أوقف `npm run dev` وشغّله من جديد.
+2. عطّل الدفع من terminal آخر:
+
+   ```powershell
+   npm run fault -- error
+   ```
+
+3. اشترِ أي شيء من المتجر. سيفشل الدفع ويظهر رقم متابعة، فانسخه.
+4. انتظر نحو 16 ثانية، ثم افتح http://127.0.0.1:3300/explore واختر Tempo ثم TraceQL، والصق الرقم وشغّل البحث. سترى الطلب من المتصفح إلى `api` ثم `payments`، والخدمة التي فشل عندها.
+5. أصلح الدفع:
+
+   ```powershell
+   npm run fault -- none
+   ```
+
+نبدأ بطلب فاشل لأن الشراء الناجح يُحفظ له trace مرة من كل 10 فقط. السبب في [لا أجد الـ trace](#لا-أجد-الـ-trace).
 
 ## قراءة الـ dashboard
 
@@ -51,21 +71,15 @@ npm run dev
 
 افتح الـ runbook واتبعه من الأعلى. إذا قادك إلى سبب ليس فيه، فأضفه بعد الإصلاح.
 
-## تعطيل الدفع عمداً
+## من الـ dashboard إلى سبب العطل
 
-ضع `FAULT_INJECTION_ENABLED=true` في `.env` وأعد التشغيل، ثم:
-
-```powershell
-npm run fault -- slow
-```
-
-القيم المتاحة: `error` و`slow` و`none`. اشترِ من المتجر، ثم تتبع العطل من الـ dashboard:
+عطّل الدفع كما في [أول trace](#أول-trace)، بـ `error` أو `slow`، واشترِ من المتجر. ثم:
 
 1. اضغط على نقطة من خط `failed`، ثم "افتح طلبات هذه النتيجة".
 2. افتح أي trace لترى أين توقف الطلب.
 3. اضغط "Related logs" لترى logs الطلب نفسه من الخدمتين.
 
-ويمكنك البدء من لوحة "الأعطال الأخيرة"، أو من رقم المتابعة الذي يراه المستخدم: الصقه في Explore. الـ trace الجديد يظهر بالرقم بعد نحو 16 ثانية، وفي البحث بعد نحو 30.
+ويمكنك البدء من لوحة "الأعطال الأخيرة". الـ trace الجديد يظهر بالرقم بعد نحو 16 ثانية، وفي البحث بعد نحو 30.
 
 ## لا أجد الـ trace
 
@@ -92,9 +106,7 @@ npm run fault -- slow
 ## الفحوصات
 
 ```powershell
-npm run typecheck
+npm run check
 ```
 
-```powershell
-npm test
-```
+ينفذ typecheck ثم build ثم الـ tests، ومنها فحص إعدادات Collector وTempo وLoki وPrometheus وAlertmanager. شغّله قبل كل push، فالـ CI في `.github/workflows/ci.yml` ينفذ الأمر نفسه.

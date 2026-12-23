@@ -128,6 +128,16 @@ function start(service: Service): ChildProcess {
   return child;
 }
 
+// After Ctrl+C the prompt returns a few seconds before the previous run is gone, and until then
+// its answers would pass for those of the services we are about to start.
+async function waitUntilFree(url: string): Promise<void> {
+  for (let attempt = 0; attempt < 20; attempt++) {
+    if (await fetch(url).then(() => false, () => true)) return;
+    await sleep(500);
+  }
+  throw new Error(`Another program already answers on ${url}. Stop it first.`);
+}
+
 // Any HTTP answer means the port is open. Tools with a readiness endpoint return 503 until they are ready.
 async function waitUntilReady(service: Service, readyUrl: string, child: ChildProcess): Promise<void> {
   for (let attempt = 0; attempt < 240; attempt++) {
@@ -160,6 +170,7 @@ if (services.length === 0) throw new Error('Choose at least one group: obs, app'
 mkdirSync(logsDir, { recursive: true });
 for (const name of ['tempo', 'loki', 'grafana']) mkdirSync(path.join(root, '.data', name), { recursive: true });
 try {
+  await Promise.all(services.map(({ readyUrl }) => readyUrl && waitUntilFree(readyUrl)));
   await Promise.all(services.map((service) => service.readyUrl && waitUntilReady(service, service.readyUrl, start(service))));
   for (const service of services) if (!service.readyUrl) start(service);
   if (selected.includes('app')) console.log('\nShop:    http://127.0.0.1:5173');

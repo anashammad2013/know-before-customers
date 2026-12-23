@@ -16,6 +16,7 @@
     "dev:obs": "node scripts/run.ts obs",
     "dev:app": "node scripts/run.ts app",
     "fault": "node --env-file=.env scripts/fault.ts",
+    "check": "npm run typecheck && npm run build && npm test",
     "typecheck": "tsc -p .",
     "test": "vitest run",
     "build": "vite build apps/web --config apps/web/vite.config.ts"
