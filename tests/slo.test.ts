@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -15,15 +15,45 @@ afterAll(async () => {
   rmSync(directory, { recursive: true, force: true });
 });
 
-it('calculates the SLI and the budget correctly for 30 days of known traffic', async () => {
-  await promisify(execFile)(toolPath('prometheus', 'promtool.exe'), ['test', 'rules', config('slo.rules.test.yaml')]);
+it.concurrent.each([
+  ['calculates the SLI and the budget correctly for 30 days of known traffic', 'slo.rules.test.yaml'],
+  ['pages for real trouble and stays quiet for blips', 'alerts.rules.test.yaml'],
+  ['opens a ticket for a small problem only if it lasts', 'alerts.slow.rules.test.yaml'],
+])('%s', async (_name, file) => {
+  await promisify(execFile)(toolPath('prometheus', 'promtool.exe'), ['test', 'rules', config(file)]);
+});
+
+it('defines a good request the same way in every window', () => {
+  const groups = readFileSync(config('slo.rules.yaml'), 'utf8').split('  - name: ').slice(1);
+  const windows = groups.flatMap((text) => /^slo_(\w+)/.exec(text)?.[1] ?? []);
+  const definitions = windows.map((window, index) => groups[index]?.replaceAll(window, 'WINDOW').trim());
+
+  expect(windows).toEqual(['5m', '30m', '1h', '6h', '3d', '30d']);
+  expect(new Set(definitions).size).toBe(1);
+});
+
+it('gives every alert a runbook', () => {
+  const rules = readFileSync(config('alerts.rules.yaml'), 'utf8');
+  const alerts = [...rules.matchAll(/alert: (\w+)/g)].map(([, name]) => `docs/runbooks/${name}.md`);
+
+  expect([...rules.matchAll(/runbook: (\S+)/g)].map(([, file]) => file)).toEqual(alerts);
+  expect(alerts.filter((file) => !existsSync(path.join(root, file)))).toEqual([]);
 });
 
 // The rules above are tested on series we wrote by hand. This proves that api really produces those names and labels.
-it('reaches the same verdict from real requests stored in a real Prometheus', async () => {
-  copyFileSync(config('slo.rules.yaml'), path.join(directory, 'slo.rules.yaml'));
-  // Only the pace changes, so the test does not wait a minute for the rules.
-  writeFileSync(path.join(directory, 'prometheus.yaml'), `global: { evaluation_interval: 1s }\n${readFileSync(config('prometheus.yaml'), 'utf8')}`);
+it('goes from real requests to the right verdict and the right alert', async () => {
+  const alertmanager = `127.0.0.1:${await freePort()}`;
+  start(toolPath('alertmanager', 'alertmanager.exe'), [
+    '--config.file=observability/alertmanager/alertmanager.yaml',
+    `--storage.path=${path.join(directory, 'alertmanager')}`,
+    `--web.listen-address=${alertmanager}`,
+    '--cluster.listen-address=',
+  ]);
+  for (const file of ['slo.rules.yaml', 'alerts.rules.yaml']) copyFileSync(config(file), path.join(directory, file));
+  // Only the pace and the address change, so the test neither waits a minute for the rules nor alerts a running stack.
+  const settings = readFileSync(config('prometheus.yaml'), 'utf8').replace('127.0.0.1:9093', alertmanager);
+  expect(settings).toContain(alertmanager);
+  writeFileSync(path.join(directory, 'prometheus.yaml'), `global: { evaluation_interval: 1s }\n${settings}`);
   const url = `http://127.0.0.1:${await freePort()}`;
   const { output } = start(toolPath('prometheus', 'prometheus.exe'), [
     ...PROMETHEUS_ARGS,
@@ -66,9 +96,20 @@ it('reaches the same verdict from real requests stored in a real Prometheus', as
   };
   // 50 valid requests, of which 30 worked and 10 were declined. The probe's 20 failures do not count.
   // The estimate starts rough, because Prometheus has to extrapolate from the first few points.
-  for (const sli of ['journey:sli:ratio_rate5m', 'journey:sli:ratio_increase30d']) {
+  for (const sli of ['journey:sli:ratio_increase5m', 'journey:sli:ratio_increase30d']) {
     await expect.poll(() => query(sli), { timeout: 20_000, interval: 500 }).toEqual([['checkout', expect.closeTo(40 / 50, 2)]]);
   }
   // 20% bad where 0.5% is allowed spends the budget 40 times over.
   await expect.poll(() => query('journey:error_budget_remaining:ratio30d'), { timeout: 5000 }).toEqual([['checkout', expect.closeTo(1 - 40, 0)]]);
+
+  // One incident, one page: the ticket for the same journey is held back.
+  const alerts = async () => {
+    const response = await fetch(`http://${alertmanager}/api/v2/alerts`);
+    const list = (await response.json()) as Array<{ labels: Record<string, string>; annotations: Record<string, string>; status: { state: string } }>;
+    return list.map(({ labels, annotations, status }) => [labels.alertname, labels.journey, status.state, annotations.runbook]).sort();
+  };
+  await expect.poll(alerts, { timeout: 15_000, interval: 500 }).toEqual([
+    ['JourneyFastBurn', 'checkout', 'active', 'docs/runbooks/JourneyFastBurn.md'],
+    ['JourneySlowBurn', 'checkout', 'suppressed', 'docs/runbooks/JourneySlowBurn.md'],
+  ]);
 }, 45_000);

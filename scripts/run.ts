@@ -67,6 +67,18 @@ const groups: Record<string, Service[]> = {
       readyUrl: 'http://127.0.0.1:9090/-/ready',
     },
     {
+      name: 'alertmanager',
+      command: tool('alertmanager', 'alertmanager.exe'),
+      args: [
+        '--config.file=observability/alertmanager/alertmanager.yaml',
+        '--storage.path=.data/alertmanager',
+        '--web.listen-address=127.0.0.1:9093',
+        '--cluster.listen-address=', // One instance needs no cluster port, which would be open to the network.
+        '--log.level=warn',
+      ],
+      readyUrl: 'http://127.0.0.1:9093/-/ready',
+    },
+    {
       name: 'collector',
       command: tool('otelcol-contrib', 'otelcol-contrib.exe'),
       args: ['--config', 'observability/collector/config.yaml'],
@@ -147,7 +159,7 @@ try {
   await Promise.all(services.map((service) => service.readyUrl && waitUntilReady(service, service.readyUrl, start(service))));
   for (const service of services) if (!service.readyUrl) start(service);
   if (selected.includes('app')) console.log('\nShop:    http://127.0.0.1:5173');
-  if (selected.includes('obs')) console.log('Grafana: http://127.0.0.1:3300/d/shop');
+  if (selected.includes('obs')) console.log('Grafana: http://127.0.0.1:3300/d/shop\nAlerts:  http://127.0.0.1:9093');
   console.log('Press Ctrl+C to stop.');
 } catch (error) {
   console.error(error instanceof Error ? error.message : error);

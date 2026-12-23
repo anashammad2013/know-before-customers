@@ -3,23 +3,85 @@
 #   good   the right answer, in time. A declined card is a right answer.
 # The le values are the limits in GOOD_WITHIN_MS, apps/api/src/journey.ts. Change them together.
 # The objective is 99.5% over 30 days for both journeys.
+#
+# The same three rules repeat for every window, and tests/slo.test.ts fails if one copy differs. In each of them:
+#   "or ... * 0"  when nothing has succeeded yet there is no series to count, which must read as 0, not "no data"
+#   "> 0"         without traffic there is no verdict, so it leaves a gap instead of 0/0
 groups:
   - name: slo_5m
     rules:
-      - record: journey:valid_requests:rate5m
-        expr: sum by (journey) (rate(journey_duration_seconds_count{outcome!="rejected", synthetic="false"}[5m]))
-      - record: journey:good_requests:rate5m
+      - record: journey:valid_requests:increase5m
+        expr: sum by (journey) (increase(journey_duration_seconds_count{outcome!="rejected", synthetic="false"}[5m]))
+      - record: journey:good_requests:increase5m
         expr: |
           sum by (journey) (
-            rate(journey_duration_seconds_bucket{journey="checkout", outcome=~"success|declined", synthetic="false", le="1"}[5m])
+            increase(journey_duration_seconds_bucket{journey="checkout", outcome=~"success|declined", synthetic="false", le="1"}[5m])
             or
-            rate(journey_duration_seconds_bucket{journey="browse_catalog", outcome="success", synthetic="false", le="0.5"}[5m])
+            increase(journey_duration_seconds_bucket{journey="browse_catalog", outcome="success", synthetic="false", le="0.5"}[5m])
           )
-          # When nothing has succeeded yet there is no series to count. That must read as 0, not as "no data".
-          or journey:valid_requests:rate5m * 0
-      - record: journey:sli:ratio_rate5m
-        # Without traffic there is no verdict, so > 0 leaves a gap instead of 0/0.
-        expr: journey:good_requests:rate5m / (journey:valid_requests:rate5m > 0)
+          or journey:valid_requests:increase5m * 0
+      - record: journey:sli:ratio_increase5m
+        expr: journey:good_requests:increase5m / (journey:valid_requests:increase5m > 0)
+
+  - name: slo_30m
+    rules:
+      - record: journey:valid_requests:increase30m
+        expr: sum by (journey) (increase(journey_duration_seconds_count{outcome!="rejected", synthetic="false"}[30m]))
+      - record: journey:good_requests:increase30m
+        expr: |
+          sum by (journey) (
+            increase(journey_duration_seconds_bucket{journey="checkout", outcome=~"success|declined", synthetic="false", le="1"}[30m])
+            or
+            increase(journey_duration_seconds_bucket{journey="browse_catalog", outcome="success", synthetic="false", le="0.5"}[30m])
+          )
+          or journey:valid_requests:increase30m * 0
+      - record: journey:sli:ratio_increase30m
+        expr: journey:good_requests:increase30m / (journey:valid_requests:increase30m > 0)
+
+  - name: slo_1h
+    rules:
+      - record: journey:valid_requests:increase1h
+        expr: sum by (journey) (increase(journey_duration_seconds_count{outcome!="rejected", synthetic="false"}[1h]))
+      - record: journey:good_requests:increase1h
+        expr: |
+          sum by (journey) (
+            increase(journey_duration_seconds_bucket{journey="checkout", outcome=~"success|declined", synthetic="false", le="1"}[1h])
+            or
+            increase(journey_duration_seconds_bucket{journey="browse_catalog", outcome="success", synthetic="false", le="0.5"}[1h])
+          )
+          or journey:valid_requests:increase1h * 0
+      - record: journey:sli:ratio_increase1h
+        expr: journey:good_requests:increase1h / (journey:valid_requests:increase1h > 0)
+
+  - name: slo_6h
+    rules:
+      - record: journey:valid_requests:increase6h
+        expr: sum by (journey) (increase(journey_duration_seconds_count{outcome!="rejected", synthetic="false"}[6h]))
+      - record: journey:good_requests:increase6h
+        expr: |
+          sum by (journey) (
+            increase(journey_duration_seconds_bucket{journey="checkout", outcome=~"success|declined", synthetic="false", le="1"}[6h])
+            or
+            increase(journey_duration_seconds_bucket{journey="browse_catalog", outcome="success", synthetic="false", le="0.5"}[6h])
+          )
+          or journey:valid_requests:increase6h * 0
+      - record: journey:sli:ratio_increase6h
+        expr: journey:good_requests:increase6h / (journey:valid_requests:increase6h > 0)
+
+  - name: slo_3d
+    rules:
+      - record: journey:valid_requests:increase3d
+        expr: sum by (journey) (increase(journey_duration_seconds_count{outcome!="rejected", synthetic="false"}[3d]))
+      - record: journey:good_requests:increase3d
+        expr: |
+          sum by (journey) (
+            increase(journey_duration_seconds_bucket{journey="checkout", outcome=~"success|declined", synthetic="false", le="1"}[3d])
+            or
+            increase(journey_duration_seconds_bucket{journey="browse_catalog", outcome="success", synthetic="false", le="0.5"}[3d])
+          )
+          or journey:valid_requests:increase3d * 0
+      - record: journey:sli:ratio_increase3d
+        expr: journey:good_requests:increase3d / (journey:valid_requests:increase3d > 0)
 
   - name: slo_30d
     rules:
@@ -35,6 +97,9 @@ groups:
           or journey:valid_requests:increase30d * 0
       - record: journey:sli:ratio_increase30d
         expr: journey:good_requests:increase30d / (journey:valid_requests:increase30d > 0)
+
+  - name: error_budget
+    rules:
       # 1 is an untouched budget, 0 is a spent one, and below 0 the objective is already missed.
       - record: journey:error_budget_remaining:ratio30d
         expr: 1 - (1 - journey:sli:ratio_increase30d) / (1 - 0.995)

@@ -29,5 +29,12 @@
     "version": "3.7.11",
     "url": "https://github.com/grafana/loki/releases/download/v3.7.11/loki-windows-amd64.exe.zip",
     "sha256": "25614f6ac51ffc596a699a77a37ebf6a814587565ea23eb2d4c49e3b7a71efbb"
+  },
+  {
+    "name": "alertmanager",
+    "version": "0.35.1",
+    "url": "https://github.com/prometheus/alertmanager/releases/download/v0.35.1/alertmanager-0.35.1.windows-amd64.tar.gz",
+    "sha256": "e90537203becefa6208b3d50e49a782b086955c4de4ccceeaa7be348c99fb45e",
+    "strip": 1
   }
 ]

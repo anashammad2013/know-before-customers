@@ -1,5 +1,10 @@
 # Metrics are pushed by the Collector over OTLP, so there is nothing to scrape.
-rule_files: [slo.rules.yaml]
+rule_files: [slo.rules.yaml, alerts.rules.yaml]
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ['127.0.0.1:9093']
 
 storage:
   tsdb:

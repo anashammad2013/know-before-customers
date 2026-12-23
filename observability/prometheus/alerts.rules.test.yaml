@@ -1,0 +1,151 @@
+# Run by tests/slo.test.ts, or directly: promtool test rules observability/prometheus/alerts.rules.test.yaml
+# Every alert is tested twice: on the trouble it exists for, and on a blip that must not wake anyone.
+# "0+10x60" with a 1m interval is a counter that grows by 10 every minute for an hour.
+rule_files: [slo.rules.yaml, alerts.rules.yaml]
+evaluation_interval: 1m
+group_eval_order: [slo_5m, slo_30m, slo_1h, slo_6h, slo_3d, slo_30d, error_budget, alerts]
+
+tests:
+  - name: JourneyFastBurn pages for a full outage, and stops soon after the repair
+    # 6 hours of 10 good requests a minute, then 10 minutes in which all of them fail, then a repair.
+    # 7.2% of the 600 requests in the last hour is 43.2, so the alert needs the fifth minute of the outage.
+    # increase() extrapolates a little, so it says 8.345% and 16.71% where the exact shares are 8.333% and 16.67%.
+    # Without those 6 healthy hours the 6h window would only see the little data there is, and react sooner.
+    interval: 1m
+    input_series:
+      - series: journey_duration_seconds_bucket{journey="checkout", outcome="success", synthetic="false", le="1"}
+        values: 0+10x360 3600x9 3610+10x30
+      - series: journey_duration_seconds_count{journey="checkout", outcome="success", synthetic="false"}
+        values: 0+10x360 3600x9 3610+10x30
+      - series: journey_duration_seconds_count{journey="checkout", outcome="failed", synthetic="false"}
+        values: 0x360 10+10x9 100x31
+    alert_rule_test:
+      - { eval_time: 6h, alertname: JourneyFastBurn, exp_alerts: [] }
+      - { eval_time: 6h4m, alertname: JourneyFastBurn, exp_alerts: [] }
+      - eval_time: 6h5m
+        alertname: JourneyFastBurn
+        exp_alerts:
+          - exp_labels: { severity: page, journey: checkout }
+            exp_annotations:
+              summary: 'checkout: 8.345% من الطلبات تفشل أو تتأخر'
+              runbook: docs/runbooks/JourneyFastBurn.md
+              dashboard: http://127.0.0.1:3300/d/shop
+      - eval_time: 6h10m
+        alertname: JourneyFastBurn
+        exp_alerts:
+          - exp_labels: { severity: page, journey: checkout }
+            exp_annotations:
+              summary: 'checkout: 16.71% من الطلبات تفشل أو تتأخر'
+              runbook: docs/runbooks/JourneyFastBurn.md
+              dashboard: http://127.0.0.1:3300/d/shop
+      - { eval_time: 6h16m, alertname: JourneyFastBurn, exp_alerts: [] }
+
+  - name: JourneyFastBurn ignores a blip of 2 minutes
+    # 20 failures are 3.3% of the 600 requests in the last hour, and 0.6% of those in the last 6 hours.
+    interval: 1m
+    input_series:
+      - series: journey_duration_seconds_bucket{journey="checkout", outcome="success", synthetic="false", le="1"}
+        values: 0+10x360 3600x1 3610+10x30
+      - series: journey_duration_seconds_count{journey="checkout", outcome="success", synthetic="false"}
+        values: 0+10x360 3600x1 3610+10x30
+      - series: journey_duration_seconds_count{journey="checkout", outcome="failed", synthetic="false"}
+        values: 0x360 10+10x1 20x31
+    alert_rule_test:
+      - { eval_time: 6h1m, alertname: JourneyFastBurn, exp_alerts: [] }
+      - { eval_time: 6h2m, alertname: JourneyFastBurn, exp_alerts: [] }
+      - { eval_time: 6h3m, alertname: JourneyFastBurn, exp_alerts: [] }
+      - { eval_time: 6h5m, alertname: JourneyFastBurn, exp_alerts: [] }
+      - { eval_time: 6h10m, alertname: JourneyFastBurn, exp_alerts: [] }
+
+  - name: JourneyFastBurn pages for a partial outage that lasts
+    # 5% of requests fail. That is under 7.2%, but over the 3% allowed for 6 hours.
+    interval: 1m
+    input_series:
+      - series: journey_duration_seconds_bucket{journey="checkout", outcome="success", synthetic="false", le="1"}
+        values: 0+19x180
+      - series: journey_duration_seconds_count{journey="checkout", outcome="success", synthetic="false"}
+        values: 0+19x180
+      - series: journey_duration_seconds_count{journey="checkout", outcome="failed", synthetic="false"}
+        values: 0+1x180
+    alert_rule_test:
+      - eval_time: 3h
+        alertname: JourneyFastBurn
+        exp_alerts:
+          - exp_labels: { severity: page, journey: checkout }
+            exp_annotations:
+              summary: 'checkout: 5% من الطلبات تفشل أو تتأخر'
+              runbook: docs/runbooks/JourneyFastBurn.md
+              dashboard: http://127.0.0.1:3300/d/shop
+
+  - name: JourneyFastBurn does not page for one failure on a quiet night
+    # 1 of 5 requests in the hour failed. That is 20%, but it is a single event.
+    interval: 1m
+    input_series:
+      - series: journey_duration_seconds_bucket{journey="checkout", outcome="success", synthetic="false", le="1"}
+        values: 0x9 1x9 2x9 3x9 4x19
+      - series: journey_duration_seconds_count{journey="checkout", outcome="success", synthetic="false"}
+        values: 0x9 1x9 2x9 3x9 4x19
+      - series: journey_duration_seconds_count{journey="checkout", outcome="failed", synthetic="false"}
+        values: 0x49 1x9
+    alert_rule_test:
+      - { eval_time: 51m, alertname: JourneyFastBurn, exp_alerts: [] }
+      - { eval_time: 54m, alertname: JourneyFastBurn, exp_alerts: [] }
+
+  - name: CheckoutUnavailable pages when test purchases keep failing
+    # The first failure is seen after 11 minutes.
+    interval: 1m
+    input_series:
+      - series: probe_success{journey="checkout"}
+        values: 1x10 0x10
+    alert_rule_test:
+      - { eval_time: 13m, alertname: CheckoutUnavailable, exp_alerts: [] }
+      - eval_time: 14m
+        alertname: CheckoutUnavailable
+        exp_alerts:
+          - exp_labels: { severity: page, journey: checkout }
+            exp_annotations:
+              summary: 'لم ينجح أي شراء تجريبي منذ 3 دقائق'
+              runbook: docs/runbooks/CheckoutUnavailable.md
+              dashboard: http://127.0.0.1:3300/d/shop
+      - { eval_time: 14m, alertname: TelemetryMissing, exp_alerts: [] }
+
+  - name: CheckoutUnavailable ignores two failures in a row
+    interval: 1m
+    input_series:
+      - series: probe_success{journey="checkout"}
+        values: 1x10 0x1 1x10
+    alert_rule_test:
+      - { eval_time: 12m, alertname: CheckoutUnavailable, exp_alerts: [] }
+      - { eval_time: 13m, alertname: CheckoutUnavailable, exp_alerts: [] }
+      - { eval_time: 15m, alertname: CheckoutUnavailable, exp_alerts: [] }
+      - { eval_time: 20m, alertname: CheckoutUnavailable, exp_alerts: [] }
+
+  - name: TelemetryMissing pages when the probe goes silent
+    # The last value arrives after 10 minutes. The other alerts cannot know anything now.
+    interval: 1m
+    input_series:
+      - series: probe_success{journey="checkout"}
+        values: 1x10
+    alert_rule_test:
+      - { eval_time: 14m, alertname: TelemetryMissing, exp_alerts: [] }
+      - eval_time: 15m
+        alertname: TelemetryMissing
+        exp_alerts:
+          - exp_labels: { severity: page, journey: checkout }
+            exp_annotations:
+              summary: 'لا تصل بيانات من الـ probe، فلا نعرف هل يعمل المتجر'
+              runbook: docs/runbooks/TelemetryMissing.md
+              dashboard: http://127.0.0.1:3300/d/shop
+      - { eval_time: 15m, alertname: CheckoutUnavailable, exp_alerts: [] }
+
+  - name: TelemetryMissing ignores a short gap and the first minutes after a start
+    interval: 1m
+    input_series:
+      - series: probe_success{journey="checkout"}
+        values: _ _ 1x10 _x3 1x10
+    alert_rule_test:
+      - { eval_time: 1m, alertname: TelemetryMissing, exp_alerts: [] }
+      - { eval_time: 2m, alertname: TelemetryMissing, exp_alerts: [] }
+      - { eval_time: 15m, alertname: TelemetryMissing, exp_alerts: [] }
+      - { eval_time: 16m, alertname: TelemetryMissing, exp_alerts: [] }
+      - { eval_time: 17m, alertname: TelemetryMissing, exp_alerts: [] }

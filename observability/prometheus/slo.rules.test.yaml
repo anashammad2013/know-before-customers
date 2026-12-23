@@ -2,6 +2,8 @@
 # "0+90x720" with a 1h interval is a counter that grows by 90 every hour for 30 days.
 rule_files: [slo.rules.yaml]
 evaluation_interval: 1h
+# Groups run independently in Prometheus. Here the budget must see the result it is based on.
+group_eval_order: [slo_30d, error_budget]
 fuzzy_compare: true
 
 tests:
@@ -77,9 +79,9 @@ tests:
       - series: journey_duration_seconds_count{journey="checkout", outcome="failed", synthetic="false"}
         values: 0+6x60
     promql_expr_test:
-      - expr: journey:sli:ratio_rate5m
+      - expr: journey:sli:ratio_increase5m
         eval_time: 1h
-        exp_samples: [{ labels: 'journey:sli:ratio_rate5m{journey="checkout"}', value: 0 }]
+        exp_samples: [{ labels: 'journey:sli:ratio_increase5m{journey="checkout"}', value: 0 }]
       # All 1000 of 1000 are bad where 5 are allowed: the budget is spent 200 times over.
       - expr: round(journey:error_budget_remaining:ratio30d, 0.000001)
         eval_time: 1h
@@ -93,7 +95,7 @@ tests:
       - series: journey_duration_seconds_count{journey="checkout", outcome="success", synthetic="false"}
         values: 40x60
     promql_expr_test:
-      - expr: journey:sli:ratio_rate5m
+      - expr: journey:sli:ratio_increase5m
         eval_time: 1h
         exp_samples: []
 

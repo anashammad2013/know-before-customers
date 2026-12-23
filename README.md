@@ -27,7 +27,7 @@ npm run dev
 ```
 
 - `setup` ينشئ `.env` بمفاتيح عشوائية. أعد تشغيله بعد كل تحديث للمشروع: يضيف المتغيرات الجديدة فقط ولا يغيّر الموجود.
-- `tools` ينزّل Collector وTempo وLoki وPrometheus وGrafana إلى `.tools/` ويتحقق من SHA-256.
+- `tools` ينزّل Collector وTempo وLoki وPrometheus وAlertmanager وGrafana إلى `.tools/` ويتحقق من SHA-256.
 - `dev` يشغّل كل شيء. المتجر على http://127.0.0.1:5173 والـ dashboard على http://127.0.0.1:3300/d/shop
 
 لتشغيل كل قسم في terminal مستقل استخدم `npm run dev:obs` و`npm run dev:app`. الـ logs في `.data/logs/`.
@@ -37,6 +37,19 @@ npm run dev
 - **الصف الأول** يجيب عن السؤال الأهم: هل خدمنا المستخدمين كما وعدنا؟ الوعد أن تنجح 99.5% من الطلبات في الوقت المحدد خلال 30 يوماً.
 - **المتبقي من الـ budget:** كم بقي من الـ 0.5% المسموح بفشلها. تحت الصفر يعني أننا أخلفنا الوعد.
 - **الشراء التجريبي:** ‏probe يشتري كل دقيقة، فيكشف التوقف حتى لو لم يكن هناك زبائن.
+
+## إذا ظهر تنبيه
+
+التنبيهات في الصف العلوي من الـ dashboard، وتفاصيلها في http://127.0.0.1:9093. لا تُرسَل إلى أي مكان آخر بعد.
+
+| التنبيه | المعنى | متى تتحرك |
+|---|---|---|
+| [JourneyFastBurn](docs/runbooks/JourneyFastBurn.md) | جزء كبير من الطلبات يفشل أو يتأخر الآن | فوراً |
+| [CheckoutUnavailable](docs/runbooks/CheckoutUnavailable.md) | لا أحد يستطيع الشراء، حتى لو بدا الـ SLO سليماً | فوراً |
+| [TelemetryMissing](docs/runbooks/TelemetryMissing.md) | لا نرى شيئاً، فلا نعرف هل يعمل المتجر | فوراً |
+| [JourneySlowBurn](docs/runbooks/JourneySlowBurn.md) | مشكلة صغيرة مستمرة منذ أيام | في وقت العمل |
+
+افتح الـ runbook واتبعه من الأعلى. إذا قادك إلى سبب ليس فيه، فأضفه بعد الإصلاح.
 
 ## تعطيل الدفع عمداً
 

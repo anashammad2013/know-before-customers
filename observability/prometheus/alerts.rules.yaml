@@ -1,0 +1,64 @@
+# Every alert means that users are affected, or that we could no longer tell. High CPU or memory is not on the list:
+# it is a possible cause, and the runbooks lead there.
+#
+# Burn rate is how fast the error budget goes: at 1 it lasts exactly 30 days. With an objective of 99.5%,
+# a burn rate of 14.4 means more than 14.4 * 0.5% = 7.2% of requests are bad.
+# The long window ignores short spikes. The short one ends the alert soon after the repair.
+# At least 5 bad requests are needed, so that one failure on a quiet night wakes nobody.
+groups:
+  - name: alerts
+    rules:
+      - alert: JourneyFastBurn
+        expr: |
+          (
+            1 - journey:sli:ratio_increase1h > 14.4 * 0.005
+            and 1 - journey:sli:ratio_increase5m > 14.4 * 0.005
+            and journey:valid_requests:increase1h - journey:good_requests:increase1h >= 5
+          )
+          or
+          (
+            1 - journey:sli:ratio_increase6h > 6 * 0.005
+            and 1 - journey:sli:ratio_increase30m > 6 * 0.005
+            and journey:valid_requests:increase6h - journey:good_requests:increase6h >= 5
+          )
+        labels:
+          severity: page
+        annotations:
+          summary: '{{ $labels.journey }}: {{ $value | humanizePercentage }} من الطلبات تفشل أو تتأخر'
+          runbook: docs/runbooks/JourneyFastBurn.md
+          dashboard: http://127.0.0.1:3300/d/shop
+
+      - alert: JourneySlowBurn
+        expr: |
+          1 - journey:sli:ratio_increase3d > 1 * 0.005
+          and 1 - journey:sli:ratio_increase6h > 1 * 0.005
+          and journey:valid_requests:increase3d - journey:good_requests:increase3d >= 5
+        labels:
+          severity: ticket
+        annotations:
+          summary: '{{ $labels.journey }}: {{ $value | humanizePercentage }} من الطلبات تفشل أو تتأخر منذ أيام، والمسموح 0.5%'
+          runbook: docs/runbooks/JourneySlowBurn.md
+          dashboard: http://127.0.0.1:3300/d/shop
+
+      # Works without customers, and when api is too broken to count its own failures.
+      - alert: CheckoutUnavailable
+        expr: probe_success{journey="checkout"} == 0
+        for: 3m
+        labels:
+          severity: page
+        annotations:
+          summary: 'لم ينجح أي شراء تجريبي منذ 3 دقائق'
+          runbook: docs/runbooks/CheckoutUnavailable.md
+          dashboard: http://127.0.0.1:3300/d/shop
+
+      # The other alerts stay silent without data, so losing the data needs an alert of its own.
+      # The wait covers the first minutes after everything starts.
+      - alert: TelemetryMissing
+        expr: absent_over_time(probe_success{journey="checkout"}[3m])
+        for: 2m
+        labels:
+          severity: page
+        annotations:
+          summary: 'لا تصل بيانات من الـ probe، فلا نعرف هل يعمل المتجر'
+          runbook: docs/runbooks/TelemetryMissing.md
+          dashboard: http://127.0.0.1:3300/d/shop

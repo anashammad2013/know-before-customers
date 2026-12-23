@@ -1,0 +1,12 @@
+# Alerts only show up at http://127.0.0.1:9093 for now. Sending them somewhere is an open proposal in docs/PLAN.md.
+route:
+  # No group_by: alerts that fire together are most likely one incident, so they arrive as one notification.
+  receiver: ui
+receivers:
+  - name: ui
+
+inhibit_rules:
+  # A fast burn is always a slow burn too. The page is enough.
+  - source_matchers: [alertname = JourneyFastBurn]
+    target_matchers: [alertname = JourneySlowBurn]
+    equal: [journey]

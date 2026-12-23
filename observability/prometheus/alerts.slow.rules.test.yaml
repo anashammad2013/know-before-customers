@@ -1,0 +1,65 @@
+# Kept apart from alerts.rules.test.yaml because days of data need a coarser clock to stay quick.
+rule_files: [slo.rules.yaml, alerts.rules.yaml]
+evaluation_interval: 30m
+group_eval_order: [slo_5m, slo_30m, slo_1h, slo_6h, slo_3d, slo_30d, error_budget, alerts]
+
+tests:
+  - name: JourneySlowBurn opens a ticket for a small problem that lasts
+    # 1% of requests fail: twice what the budget allows, but far too little to page anyone.
+    interval: 30m
+    input_series:
+      - series: journey_duration_seconds_bucket{journey="checkout", outcome="success", synthetic="false", le="1"}
+        values: 0+99x192
+      - series: journey_duration_seconds_count{journey="checkout", outcome="success", synthetic="false"}
+        values: 0+99x192
+      - series: journey_duration_seconds_count{journey="checkout", outcome="failed", synthetic="false"}
+        values: 0+1x192
+    alert_rule_test:
+      - eval_time: 4d
+        alertname: JourneySlowBurn
+        exp_alerts:
+          - exp_labels: { severity: ticket, journey: checkout }
+            exp_annotations:
+              summary: 'checkout: 1% من الطلبات تفشل أو تتأخر منذ أيام، والمسموح 0.5%'
+              runbook: docs/runbooks/JourneySlowBurn.md
+              dashboard: http://127.0.0.1:3300/d/shop
+      - { eval_time: 4d, alertname: JourneyFastBurn, exp_alerts: [] }
+
+  - name: JourneySlowBurn stays quiet while the budget lasts
+    # 0.4% of requests fail, and 0.5% are allowed.
+    interval: 30m
+    input_series:
+      - series: journey_duration_seconds_bucket{journey="checkout", outcome="success", synthetic="false", le="1"}
+        values: 0+249x192
+      - series: journey_duration_seconds_count{journey="checkout", outcome="success", synthetic="false"}
+        values: 0+249x192
+      - series: journey_duration_seconds_count{journey="checkout", outcome="failed", synthetic="false"}
+        values: 0+1x192
+    alert_rule_test:
+      - { eval_time: 4d, alertname: JourneySlowBurn, exp_alerts: [] }
+
+  - name: JourneySlowBurn ignores an outage that is over
+    # One hour was lost two days ago: 1.4% of the last 3 days, but nothing in the last 6 hours.
+    interval: 30m
+    input_series:
+      - series: journey_duration_seconds_bucket{journey="checkout", outcome="success", synthetic="false", le="1"}
+        values: 0+100x96 9600x1 9700+100x93
+      - series: journey_duration_seconds_count{journey="checkout", outcome="success", synthetic="false"}
+        values: 0+100x96 9600x1 9700+100x93
+      - series: journey_duration_seconds_count{journey="checkout", outcome="failed", synthetic="false"}
+        values: 0x96 100+100x1 200x94
+    alert_rule_test:
+      - { eval_time: 4d, alertname: JourneySlowBurn, exp_alerts: [] }
+
+  - name: JourneySlowBurn leaves a problem of today to the fast alert
+    # 10% of requests failed for the last 2 hours: 3.3% of the last 6 hours, but only 0.28% of the last 3 days.
+    interval: 30m
+    input_series:
+      - series: journey_duration_seconds_bucket{journey="checkout", outcome="success", synthetic="false", le="1"}
+        values: 0+100x188 18890+90x3
+      - series: journey_duration_seconds_count{journey="checkout", outcome="success", synthetic="false"}
+        values: 0+100x188 18890+90x3
+      - series: journey_duration_seconds_count{journey="checkout", outcome="failed", synthetic="false"}
+        values: 0x188 10+10x3
+    alert_rule_test:
+      - { eval_time: 4d, alertname: JourneySlowBurn, exp_alerts: [] }
