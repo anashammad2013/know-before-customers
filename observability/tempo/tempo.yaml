@@ -10,8 +10,8 @@ distributor:
   receivers:
     otlp:
       protocols:
-        grpc:
-          endpoint: 127.0.0.1:14317
+        http:
+          endpoint: 127.0.0.1:14318
 
 storage:
   trace:
@@ -20,6 +20,11 @@ storage:
       path: .data/tempo/wal
     local:
       path: .data/tempo/blocks
+
+overrides:
+  defaults:
+    compaction:
+      block_retention: 72h # The default is 14 days.
 
 usage_report:
   reporting_enabled: false

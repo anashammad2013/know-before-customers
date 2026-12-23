@@ -1,9 +1,10 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import type { Logger } from '@shop/telemetry/logger';
+import { vi } from 'vitest';
 
 type Attribute = { key: string; value: { stringValue?: string } };
 export type ExportedSpan = { service: string; name: string; traceId: string; spanId: string; parentSpanId?: string };
@@ -99,6 +100,46 @@ export async function startShop(otlpUrl: string, onOutput: { api?: (text: string
   const env = { OTEL_EXPORTER_OTLP_ENDPOINT: otlpUrl, PAYMENTS_API_KEY: 'test-key', PROBE_KEY };
   const paymentsUrl = await startService('payments', { ...env, PAYMENTS_PORT: '0' }, onOutput.payments);
   return startService('api', { ...env, API_PORT: '0', DB_PATH: ':memory:', PAYMENTS_URL: paymentsUrl }, onOutput.api);
+}
+
+/**
+ * Runs the real Collector with its real config. Only addresses change, plus the sampling options the test passes.
+ * Everything it would send to Tempo, Loki and Prometheus goes to `backendUrl` instead.
+ */
+export async function startCollector(directory: string, backendUrl: string, tailSampling: object) {
+  const [servicesPort, browserPort, healthPort] = await Promise.all([freePort(), freePort(), freePort()]);
+  const toBackend = { endpoint: backendUrl, encoding: 'json', compression: 'none' };
+  const overrides = path.join(directory, 'overrides.json');
+  writeFileSync(
+    overrides,
+    JSON.stringify({
+      extensions: {
+        health_check: { endpoint: `127.0.0.1:${healthPort}` },
+        'file_storage/offsets': { directory: path.join(directory, 'offsets') },
+      },
+      receivers: {
+        'otlp/services': { protocols: { http: { endpoint: `127.0.0.1:${servicesPort}` } } },
+        'otlp/browser': { protocols: { http: { endpoint: `127.0.0.1:${browserPort}` } } },
+        'file_log/services': { include: ['api', 'payments'].map((name) => path.join(directory, `${name}.log`)) },
+      },
+      processors: { tail_sampling: tailSampling },
+      exporters: { 'otlp_http/tempo': toBackend, 'otlp_http/prometheus': toBackend, 'otlp_http/loki': toBackend },
+    }),
+  );
+  const { output } = start(toolPath('otelcol-contrib', 'otelcol-contrib.exe'), [
+    '--config',
+    'observability/collector/config.yaml',
+    '--config',
+    overrides,
+  ]);
+  await vi.waitFor(
+    async () => {
+      const response = await fetch(`http://127.0.0.1:${healthPort}`).catch(() => null);
+      if (response?.status !== 200) throw new Error(`The Collector is not ready: ${output.text}`);
+    },
+    { timeout: 20_000, interval: 200 },
+  );
+  return { servicesUrl: `http://127.0.0.1:${servicesPort}`, browserUrl: `http://127.0.0.1:${browserPort}` };
 }
 
 export function toolPath(name: string, ...rest: string[]): string {

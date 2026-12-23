@@ -1,5 +1,5 @@
 // Starts the observability tools, the shop, or both. Usage: node scripts/run.ts [obs] [app]
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -142,10 +142,14 @@ async function waitUntilReady(service: Service, readyUrl: string, child: ChildPr
   throw new Error(`${service.name} did not become ready, see .data/logs/${service.name}.log`);
 }
 
+// Grafana starts a process for each data source, and Windows leaves those running unless the whole tree is stopped.
 const stopAll = () => {
-  for (const child of children) child.kill();
+  for (const { pid, exitCode, signalCode } of children) {
+    if (exitCode === null && signalCode === null) spawnSync('taskkill', ['/PID', String(pid), '/T', '/F']);
+  }
 };
-process.once('SIGINT', stopAll);
+// Ctrl+C reaches every process in the terminal, so they get time to send their last data and stop by themselves.
+process.once('SIGINT', () => setTimeout(stopAll, 5000).unref());
 process.once('SIGTERM', stopAll);
 process.once('exit', stopAll);
 

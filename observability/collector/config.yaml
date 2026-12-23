@@ -131,13 +131,45 @@ processors:
         value: web
         action: upsert
 
+  # Waits until a request is over, then keeps its whole trace or none of it.
+  # A trace is kept if any policy says so. Metrics and logs do not pass through here, so the SLO still counts everything.
+  tail_sampling:
+    # Counted from the first span. Our longest request takes 5s and a service sends its spans up to 5s later.
+    # If the error arrives after the decision it is lost, so raise this together with any timeout.
+    decision_wait: 15s
+    policies:
+      - name: errors
+        type: status_code
+        status_code:
+          status_codes: [ERROR]
+      # The same limits as GOOD_WITHIN_MS in apps/api/src/journey.ts. Browser spans have no say in this one:
+      # their clock can be wrong, and anyone can send us one that claims to have taken an hour.
+      - name: slow
+        type: ottl_condition
+        ottl_condition:
+          error_mode: ignore
+          span:
+            - resource.attributes["service.name"] != "web" and span.end_time - span.start_time > Duration("1s")
+            - span.attributes["app.journey"] == "browse_catalog" and span.end_time - span.start_time > Duration("500ms")
+      # A sample of normal requests, to compare the bad ones with.
+      - name: the_rest
+        type: probabilistic
+        probabilistic:
+          sampling_percentage: 10
+
+connectors:
+  # Browser and service spans of one request must meet before the decision, or half a trace could be kept.
+  forward:
+
 exporters:
-  otlp_grpc/tempo:
-    endpoint: 127.0.0.1:14317
-    tls:
-      insecure: true
-    # Batching belongs to the exporter: the separate batch processor is deprecated.
+  # Batching belongs to the exporters: the separate batch processor is deprecated.
+  otlp_http/tempo:
+    endpoint: http://127.0.0.1:14318
+    # tail_sampling releases every trace as a request of its own, and in an outage thousands of them in one second.
+    # The default queue holds 1000 requests and drops the rest. This one holds spans, about 5000 failed purchases.
     sending_queue:
+      sizer: items
+      queue_size: 50000
       batch: {}
   otlp_http/prometheus:
     endpoint: http://127.0.0.1:9090/api/v1/otlp
@@ -157,11 +189,15 @@ service:
     traces/services:
       receivers: [otlp/services]
       processors: [memory_limiter, transform/spans, redaction/spans]
-      exporters: [otlp_grpc/tempo]
+      exporters: [forward]
     traces/browser:
       receivers: [otlp/browser]
       processors: [memory_limiter, transform/spans, redaction/browser, resource/browser]
-      exporters: [otlp_grpc/tempo]
+      exporters: [forward]
+    traces/storage:
+      receivers: [forward]
+      processors: [tail_sampling]
+      exporters: [otlp_http/tempo]
     metrics/services:
       receivers: [otlp/services]
       processors: [memory_limiter]

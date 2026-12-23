@@ -530,7 +530,7 @@
       "id": 1,
       "type": "timeseries",
       "title": "checkout: الطلبات في الدقيقة حسب النتيجة",
-      "description": "اضغط على أي نقطة لفتح traces النتيجة نفسها. الـ trace الجديد يظهر في البحث بعد نحو 30 ثانية.",
+      "description": "اضغط على أي نقطة لفتح traces النتيجة نفسها. كل طلب فاشل أو بطيء محفوظ، ومن الباقي طلب من كل 10. الـ trace الجديد يظهر في البحث بعد نحو 30 ثانية.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -775,7 +775,7 @@
       "id": 3,
       "type": "timeseries",
       "title": "browse_catalog: الطلبات في الدقيقة حسب النتيجة",
-      "description": "اضغط على أي نقطة لفتح traces النتيجة نفسها. الـ trace الجديد يظهر في البحث بعد نحو 30 ثانية.",
+      "description": "اضغط على أي نقطة لفتح traces النتيجة نفسها. كل طلب فاشل أو بطيء محفوظ، ومن الباقي طلب من كل 10. الـ trace الجديد يظهر في البحث بعد نحو 30 ثانية.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"

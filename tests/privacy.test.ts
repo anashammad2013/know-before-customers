@@ -5,7 +5,7 @@ import { randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
-import { freePort, start, startReceiver, startShop, stopEverything, toolPath } from './helpers.ts';
+import { startCollector, startReceiver, startShop, stopEverything } from './helpers.ts';
 
 const PLANTED = [
   'planted.person', // The local part of an email, in any encoding.
@@ -37,45 +37,14 @@ const sentTo = (signal: string) => received.filter((request) => request.path ===
 beforeAll(async () => {
   const backend = await startReceiver();
   received = backend.received;
-  const [servicesPort = 0, browserPort = 0, healthPort = 0] = await Promise.all([freePort(), freePort(), freePort()]);
   for (const name of ['api', 'payments']) writeFileSync(logFile(name), '');
+  // Every trace is stored here, because a leak must not hide among the ones that sampling throws away.
+  const { servicesUrl, browserUrl } = await startCollector(directory, backend.url, {
+    decision_wait: '1s',
+    policies: [{ name: 'everything', type: 'always_sample' }],
+  });
 
-  // Only addresses change. Every processor under test comes from the real file.
-  const pipeline = { exporters: ['otlp_http/test'] };
-  const overrides = path.join(directory, 'overrides.json');
-  writeFileSync(
-    overrides,
-    JSON.stringify({
-      extensions: {
-        health_check: { endpoint: `127.0.0.1:${healthPort}` },
-        'file_storage/offsets': { directory: path.join(directory, 'offsets') },
-      },
-      receivers: {
-        'otlp/services': { protocols: { http: { endpoint: `127.0.0.1:${servicesPort}` } } },
-        'otlp/browser': { protocols: { http: { endpoint: `127.0.0.1:${browserPort}` } } },
-        'file_log/services': { include: [logFile('api'), logFile('payments')] },
-      },
-      exporters: { 'otlp_http/test': { endpoint: backend.url, encoding: 'json', compression: 'none' } },
-      service: {
-        pipelines: { 'traces/services': pipeline, 'traces/browser': pipeline, 'metrics/services': pipeline, 'logs/services': pipeline },
-      },
-    }),
-  );
-  const collector = start(toolPath('otelcol-contrib', 'otelcol-contrib.exe'), [
-    '--config',
-    'observability/collector/config.yaml',
-    '--config',
-    overrides,
-  ]);
-  await vi.waitFor(
-    async () => {
-      const response = await fetch(`http://127.0.0.1:${healthPort}`).catch(() => null);
-      if (response?.status !== 200) throw new Error(`The Collector is not ready: ${collector.output.text}`);
-    },
-    { timeout: 20_000, interval: 200 },
-  );
-
-  const apiUrl = await startShop(`http://127.0.0.1:${servicesPort}`, {
+  const apiUrl = await startShop(servicesUrl, {
     api: (text) => appendFileSync(logFile('api'), text),
     payments: (text) => appendFileSync(logFile('payments'), text),
   });
@@ -124,7 +93,7 @@ beforeAll(async () => {
       },
     ],
   };
-  const browserResponse = await fetch(`http://127.0.0.1:${browserPort}/v1/traces`, {
+  const browserResponse = await fetch(`${browserUrl}/v1/traces`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(forged),
