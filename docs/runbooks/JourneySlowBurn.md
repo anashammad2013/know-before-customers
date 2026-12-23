@@ -1,3 +1,5 @@
+<div dir="rtl">
+
 # JourneySlowBurn
 
 **الأثر:** نسبة صغيرة من الطلبات تفشل أو تتأخر منذ أيام. لا أحد يحتاج أن يستيقظ لها، لكنها ستُنهي الـ error budget قبل نهاية الشهر إذا تُركت.
@@ -34,3 +36,5 @@ sum by (journey, error_code) (count_over_time({service_name="api"} | outcome="fa
 
 - ظهر معه `JourneyFastBurn` للمسار نفسه. المشكلة لم تعد بطيئة: انتقل إلى [ذلك الـ runbook](JourneyFastBurn.md).
 - وصل الـ budget إلى الصفر.
+
+</div>

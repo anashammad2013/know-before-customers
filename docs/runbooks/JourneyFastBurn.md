@@ -1,3 +1,5 @@
+<div dir="rtl">
+
 # JourneyFastBurn
 
 **الأثر:** جزء كبير من طلبات المسار المذكور في التنبيه (`checkout` أو `browse_catalog`) يفشل أو يتأخر الآن. بهذه السرعة ينتهي الـ error budget للشهر كله خلال 5 أيام على الأكثر، وفي العطل الكامل خلال ساعات.
@@ -53,3 +55,5 @@ npm run fault -- none
 ```powershell
 node -e "const { DatabaseSync } = require('node:sqlite'); console.table(new DatabaseSync('.data/shop.db', { readOnly: true }).prepare('SELECT status, synthetic, COUNT(*) AS orders FROM orders GROUP BY status, synthetic').all())"
 ```
+
+</div>

@@ -1,6 +1,8 @@
+<div dir="rtl">
+
 # اعرف العطل قبل الزبون: خطة المشروع
 
-**الحالة:** المراحل الست مكتملة. لم يُرفع المشروع إلى GitHub بعد، فالـ CI لم يعمل هناك. الخطوة التالية من القسم 9 بعد موافقتك.
+**الحالة:** المراحل الست مكتملة، والمشروع على [GitHub](https://github.com/anashammad2013/know-before-customers) والـ CI ناجح هناك. الخطوة التالية من القسم 9 بعد موافقتك.
 **آخر تحديث:** 2026-12-23
 
 | المرحلة | الحالة |
@@ -10,7 +12,7 @@
 | 3. SLO وprobe | مكتملة |
 | 4. التنبيهات والـ runbooks | مكتملة |
 | 5. Tail sampling وضبط التكلفة | مكتملة |
-| 6. CI وREADME وتجربة من الصفر | مكتملة، عدا التشغيل على GitHub |
+| 6. CI وREADME وتجربة من الصفر | مكتملة |
 
 هذه الجلسة: المراحل من 1 إلى 6.
 
@@ -34,7 +36,7 @@
 القسم 9 فيه اقتراحات لا تُنفَّذ قبل موافقتك.
 
 ### قيود البيئة
-- Windows 11 بلا Docker ولا WSL، وNode 24.
+- ‏Windows 11 بلا Docker ولا WSL، وNode 24.
 - الذاكرة 8GB، والحر منها وقت الفحص 1.6GB.
 - Port 3000 مشغول ببرنامج آخر، لذلك تعمل Grafana على 3300.
 
@@ -200,13 +202,13 @@ erDiagram
   }
 ```
 
-- `status`: واحدة من `pending` و`paid` و`declined` و`payment_unknown`.
+- ‏`status`: واحدة من `pending` و`paid` و`declined` و`payment_unknown`.
 - `payment_unknown` حالة صريحة لأن الـ timeout لا يعني أن الدفع فشل، بل يعني أننا لا نعرف.
 - `synthetic` يميز طلبات الـ probe عن طلبات المستخدمين.
 
 ### الـ telemetry
 
-**Metric الأساسي:** ‏histogram باسم `journey.duration` بالثواني، يُسجَّل في `api`.
+‏**Metric الأساسي:** ‏histogram باسم `journey.duration` بالثواني، يُسجَّل في `api`.
 
 | Label | القيم |
 |---|---|
@@ -216,7 +218,7 @@ erDiagram
 
 الـ buckets: ‏0.05 و0.1 و0.25 و0.5 و1 و2.5 و5 و10. وجود حد عند 0.5 وعند 1 ضروري، لأن Prometheus لا يحسب بدقة إلا عند حدود الـ buckets. الحد الأقصى 176 time series لكل instance، وهو رقم ثابت لا يكبر مع عدد المستخدمين.
 
-**Metric الـ probe:** ‏gauge باسم `probe.success`، قيمته 1 إذا نجح آخر شراء تجريبي و0 إذا فشل. يُرسَل كل 10 ثوانٍ حتى بين عمليات الشراء، فاختفاؤه يعني أن الـ probe نفسه توقف.
+‏**Metric الـ probe:** ‏gauge باسم `probe.success`، قيمته 1 إذا نجح آخر شراء تجريبي و0 إذا فشل. يُرسَل كل 10 ثوانٍ حتى بين عمليات الشراء، فاختفاؤه يعني أن الـ probe نفسه توقف.
 
 **من غادر قبل الرد:** إذا انتظر أكثر من حد المسار (ثانية أو نصف ثانية) يُسجَّل `failed` مع `error_code=user_gave_up`. وإذا غادر قبل ذلك فلا يُسجَّل، لأننا لا نعرف هل كنا سننجح.
 
@@ -237,7 +239,7 @@ erDiagram
 | `checkout` | نتيجته `success` أو `declined` خلال ثانية | 99.5% | 0.5% من الطلبات، ما يعادل 3.6 ساعات توقف كامل |
 | `browse_catalog` | نتيجته `success` خلال نصف ثانية | 99.5% | مثله |
 
-- `rejected` (خطأ `400`) خارج الحساب، لأنه خطأ في الطلب لا في النظام.
+- ‏`rejected` (خطأ `400`) خارج الحساب، لأنه خطأ في الطلب لا في النظام.
 - `declined` يُحسب جيداً، لأن النظام أدى عمله. **الثغرة:** إذا رفضت خدمة الدفع كل البطاقات بسبب عطل فيها فلن يراها هذا الـ SLI. نعرض نسبة الرفض في الـ dashboard دون تنبيه.
 - طلبات الـ probe خارج الحساب، ولها تنبيه خاص بها.
 - القواعد في `observability/prometheus/slo.rules.yaml`، وكل حساب فيها له مثال محسوب يدوياً في الملف المجاور له.
@@ -255,7 +257,7 @@ erDiagram
 | `CheckoutUnavailable` | فشل كل شراء تجريبي منذ 3 دقائق | page |
 | `TelemetryMissing` | لم تصل بيانات من الـ probe منذ 5 دقائق | page |
 
-- **Burn rate** هو سرعة استهلاك الـ error budget. القيمة 1 تستهلكه بالضبط في 30 يوماً، و14.4 تستهلك 2% منه في ساعة. مع هدف 99.5% يعني ذلك نسبة أخطاء فوق 7.2%.
+- ‏**Burn rate** هو سرعة استهلاك الـ error budget. القيمة 1 تستهلكه بالضبط في 30 يوماً، و14.4 تستهلك 2% منه في ساعة. مع هدف 99.5% يعني ذلك نسبة أخطاء فوق 7.2%.
 - **لماذا نافذتان لكل شرط؟** الطويلة تتجاهل القفزات العابرة، والقصيرة تطفئ التنبيه بسرعة بعد الإصلاح.
 - **حد أدنى للأحداث:** لا يعمل تنبيه الـ burn إلا مع 5 طلبات سيئة على الأقل، وإلا أيقظك فشل طلب واحد في ليلة هادئة.
 - **عطل واحد، تنبيه واحد:** إذا عمل `JourneyFastBurn` يكتم Alertmanager تنبيه `JourneySlowBurn` للمسار نفسه.
@@ -344,7 +346,7 @@ erDiagram
 كل مرحلة تنتهي بفحوصات خضراء، ودليل معروض، وcommit، وتحديث لهذا الملف.
 
 ### المرحلة 1: Trace واحد من المتصفح إلى Grafana
-- `git init`، والـ workspaces، و`web` و`api` و`payments`.
+- ‏`git init`، والـ workspaces، و`web` و`api` و`payments`.
 - سكربت ينزّل الأدوات بإصدارات ثابتة ويتحقق من SHA-256.
 - Collector وTempo وGrafana.
 
@@ -371,7 +373,7 @@ erDiagram
 **لم يُختبر:** التشغيل على جهاز آخر أو في مجلد جديد (المرحلة 6)، والواجهة على شاشة هاتف، وأي ضغط حقيقي.
 
 ### المرحلة 2: Logs وmetrics مترابطة مع الـ trace
-- Logger بـ allowlist، وdenylist في الـ Collector.
+- ‏Logger بـ allowlist، وdenylist في الـ Collector.
 - Prometheus وLoki، و`journey.duration`، وdashboard واحد.
 
 **معيار النجاح:**
@@ -404,10 +406,10 @@ erDiagram
 **لم يُختبر:** تنزيل Prometheus وLoki من جديد بعد تعديل السكربت (اختُبر فك الضغط وحده على أرشيف مماثل)، وحذف البيانات القديمة بعد انتهاء مدة الاحتفاظ، وأي ضغط حقيقي.
 
 ### المرحلة 3: SLO وprobe
-- Recording rules للـ SLI والـ error budget، و`probe`.
+- ‏Recording rules للـ SLI والـ error budget، و`probe`.
 
 **معيار النجاح:**
-- `promtool test rules` ينجح على بيانات محسوبة يدوياً.
+- ‏`promtool test rules` ينجح على بيانات محسوبة يدوياً.
 - الـ dashboard يعرض الـ SLI والمتبقي من الـ budget لكل مسار.
 
 **النتيجة (2026-12-22):**
@@ -425,7 +427,7 @@ erDiagram
 | الذاكرة | المنظومة 1140MB مع المتجر، وبقي 866MB حرة |
 
 **ما كشفته المرحلة:**
-- Prometheus يكتب حد الثانية الواحدة `le="1"` إذا وصل عبر OTLP، و`le="1.0"` إذا وصل عبر scrape. الخطأ هنا يجعل الـ SLI صفراً بلا أي رسالة، فلا تنسخ القواعد إلى مشروع يستخدم scrape دون تعديلها.
+- ‏Prometheus يكتب حد الثانية الواحدة `le="1"` إذا وصل عبر OTLP، و`le="1.0"` إذا وصل عبر scrape. الخطأ هنا يجعل الـ SLI صفراً بلا أي رسالة، فلا تنسخ القواعد إلى مشروع يستخدم scrape دون تعديلها.
 - إذا فشل كل شيء منذ أول طلب فلا يوجد series للنجاح، وتختفي النتيجة بدل أن تصبح صفراً. القواعد تعالج هذه الحالة صراحةً.
 
 **حدود معروفة:**
@@ -458,7 +460,7 @@ erDiagram
 | الذاكرة | المنظومة 1282MB مع المتجر وإضافات Grafana، وبقي 999MB حرة |
 
 **ما كشفته المرحلة:**
-- Grafana تشغّل process لكل نوع من 15 نوع data source، ونحن نستخدم 3. أرقام الذاكرة في المراحل السابقة لم تحسبها. عطّلنا الباقي، فنزلت ذاكرتها المحجوزة من 826MB إلى 166MB.
+- ‏Grafana تشغّل process لكل نوع من 15 نوع data source، ونحن نستخدم 3. أرقام الذاكرة في المراحل السابقة لم تحسبها. عطّلنا الباقي، فنزلت ذاكرتها المحجوزة من 826MB إلى 166MB.
 - الإيقاف القسري يترك هذه الـ processes تعمل. تجمّع منها 90 من جلسات التطوير، وأخذت نحو 480MB. بعد أي إيقاف قسري ابحث عن processes يبدأ اسمها بـ `gpx_`. (كان Ctrl+C يتركها أحياناً أيضاً، وأُصلح في المرحلة 5.)
 - كان أحد اختبارات `JourneySlowBurn` ينجح حتى مع حد خاطئ. كشف ذلك إفساد القواعد عمداً، لا الاختبارات نفسها.
 
@@ -503,12 +505,12 @@ erDiagram
 **لم يُختبر:** أكثر من نحو 250 طلباً في الثانية من المتجر نفسه، وحذف الـ traces بعد 3 أيام فعلية، وأكثر من Collector واحد.
 
 ### المرحلة 6: CI وREADME وتجربة من الصفر
-- GitHub Actions: typecheck، وbuild، وtests، وفحص إعدادات Collector وTempo وLoki وPrometheus وAlertmanager.
+- ‏GitHub Actions: typecheck، وbuild، وtests، وفحص إعدادات Collector وTempo وLoki وPrometheus وAlertmanager.
 
 **معيار النجاح:**
 - أمر محلي واحد ينفذ فحوصات الـ CI نفسها وينجح.
 - تنفيذ خطوات README في مجلد جديد فارغ حتى يظهر أول trace.
-- تشغيل الـ CI على GitHub يحتاج push، ولن أفعله دون إذنك.
+- نجاح الـ CI على GitHub بعد الإذن بالـ push.
 
 **النتيجة (2026-12-23):**
 
@@ -516,6 +518,7 @@ erDiagram
 |---|---|
 | أمر محلي واحد | ‏`npm run check` ينجح في نحو 30 ثانية، و69 test من 69 |
 | الـ CI ينفذ الأمر نفسه | نفّذنا أوامر `ci.yml` كما هي في نسخة نظيفة بلا `.env` وعلى نواتين فقط: نجحت، والفحص أخذ 59 ثانية. وملف الـ CI مطابق لمخطط GitHub المنشور |
+| الـ CI على GitHub | نجح [أول تشغيل](https://github.com/anashammad2013/know-before-customers/actions/runs/51255205712) في 69 ثانية، منها 22 لـ `npm run check` |
 | الفحص يفشل عند الخلل | أفسدنا نوعاً في TypeScript، والـ build، ورد البطاقة المرفوضة، وإعدادات الأدوات الخمس: كُشفت كلها |
 | README من الصفر | مجلد فارغ وتنزيل كامل. الحزم والمفاتيح والأدوات في نحو دقيقة، والتشغيل في 22 ثانية |
 | أول trace | شراء فاشل من المتصفح ظهر في Grafana بـ 9 spans من `web` و`api` و`payments`، وبقي بعد إعادة التشغيل |
@@ -526,7 +529,7 @@ erDiagram
 - كانت إعادة التشغيل فور Ctrl+C تفشل، لأن النسخة السابقة لم تترك المنافذ بعد. ‏`run.ts` ينتظرها الآن حتى 10 ثوانٍ، ثم يسمّي العنوان المشغول.
 - لم يكن الـ README يقود إلى أول trace، لأن الشراء الناجح يُحفظ له trace مرة من كل 10. أضفنا خطوات تبدأ بطلب فاشل.
 
-**لم يُختبر:** الـ CI على GitHub نفسه، وجهاز آخر أو نظام غير Windows 11، والـ npm cache كان موجوداً على الجهاز فتثبيت الحزم أول مرة أبطأ. والـ CI لا يفحص Grafana ولا الـ dashboard.
+**لم يُختبر:** المنظومة كاملة على جهاز آخر (الـ CI يشغّل الـ tests فقط)، والـ npm cache كان موجوداً على الجهاز فتثبيت الحزم أول مرة أبطأ. والـ CI لا يفحص Grafana ولا الـ dashboard.
 
 ---
 
@@ -563,7 +566,7 @@ erDiagram
 
 ## 13. المصادر
 
-- [Google SRE Workbook: Alerting on SLOs](https://sre.google/workbook/alerting-on-slos/)
+- ‏[Google SRE Workbook: Alerting on SLOs](https://sre.google/workbook/alerting-on-slos/)
 - [Prometheus: اختبار القواعد](https://prometheus.io/docs/prometheus/latest/configuration/unit_testing_rules/)
 - [Alertmanager: الإعدادات](https://prometheus.io/docs/alerting/latest/configuration/)
 - [OpenTelemetry JS: حالة الـ signals](https://opentelemetry.io/docs/languages/js/)
@@ -577,3 +580,5 @@ erDiagram
 - [Redaction processor](https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/main/processor/redactionprocessor)
 - [Prometheus كـ OTLP backend](https://prometheus.io/docs/guides/opentelemetry/)
 - [Tempo: deployment modes](https://grafana.com/docs/tempo/latest/set-up-for-tracing/setup-tempo/plan/deployment-modes/)
+
+</div>

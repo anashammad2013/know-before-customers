@@ -1,10 +1,12 @@
+<div dir="rtl">
+
 # اعرف العطل قبل الزبون
 
 متجر صغير حوله منظومة observability: ‏metrics وlogs وtraces مترابطة، وSLO للتصفح والشراء، وأربعة تنبيهات لكل منها runbook. الخطة والقرارات وحالة المراحل في [docs/PLAN.md](docs/PLAN.md).
 
 ## المتطلبات
 
-- Windows x64
+- ‏Windows x64
 - Node 24 أو أحدث
 - نحو 3GB على القرص، وتنزيل نحو 850MB
 - نحو 1.5GB من الذاكرة أثناء التشغيل
@@ -27,7 +29,7 @@ npm run tools
 npm run dev
 ```
 
-- `setup` ينشئ `.env` بمفاتيح عشوائية. أعد تشغيله بعد كل تحديث للمشروع: يضيف المتغيرات الجديدة فقط ولا يغيّر الموجود.
+- ‏`setup` ينشئ `.env` بمفاتيح عشوائية. أعد تشغيله بعد كل تحديث للمشروع: يضيف المتغيرات الجديدة فقط ولا يغيّر الموجود.
 - `tools` ينزّل Collector وTempo وLoki وPrometheus وAlertmanager وGrafana إلى `.tools/` ويتحقق من SHA-256.
 - `dev` يشغّل كل شيء. المتجر على http://127.0.0.1:5173 والـ dashboard على http://127.0.0.1:3300/d/shop
 
@@ -110,3 +112,5 @@ npm run check
 ```
 
 ينفذ typecheck ثم build ثم الـ tests، ومنها فحص إعدادات Collector وTempo وLoki وPrometheus وAlertmanager. شغّله قبل كل push، فالـ CI في `.github/workflows/ci.yml` ينفذ الأمر نفسه.
+
+</div>
